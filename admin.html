@@ -4490,7 +4490,23 @@ document.querySelectorAll('[data-page]').forEach(function(btn) {
 function openModal(id) { document.getElementById(id).classList.add('open'); }
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 document.querySelectorAll('.modal-overlay').forEach(function(m) {
-  m.addEventListener('click', function(e) { if (e.target === m) m.classList.remove('open'); });
+  // Close on backdrop press-and-release, tracked via Pointer Events (not click) so a native
+  // <input type="date">/<input type="color"> picker's dismiss interaction can never masquerade
+  // as a backdrop click (that was the original bug: a dismiss click's target could resolve to
+  // the overlay even though the interaction genuinely started inside the modal, closing it
+  // before the user could pick a date). A press only counts as "on the backdrop" if it BOTH
+  // starts (pointerdown) and ends (pointerup) directly on the overlay element itself, as the
+  // SAME pointer (same pointerId) — so a drag that starts on the backdrop and ends inside the
+  // modal, or vice versa, never closes it, and two different simultaneous pointers can't combine
+  // to fake a close. pointercancel (e.g. the platform takes over the gesture, such as opening a
+  // native picker or starting a scroll/gesture-nav) unconditionally forgets the pending press.
+  var downPointerId = null;
+  m.addEventListener('pointerdown', function(e) { downPointerId = (e.target === m) ? e.pointerId : null; });
+  m.addEventListener('pointerup', function(e) {
+    if (downPointerId !== null && e.pointerId === downPointerId && e.target === m) m.classList.remove('open');
+    downPointerId = null;
+  });
+  m.addEventListener('pointercancel', function(e) { downPointerId = null; });
 });
 
 document.getElementById('searchPlayer').addEventListener('input', function() { renderPlayers2(this.value); });
