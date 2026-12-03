@@ -29,6 +29,11 @@ function createOverlayHarness() {
       add: (name) => classes.add(name),
       remove: (name) => classes.delete(name),
       contains: (name) => classes.has(name),
+      toggle: (name, force) => {
+        const on = force === undefined ? !classes.has(name) : !!force;
+        if (on) classes.add(name); else classes.delete(name);
+        return on;
+      },
     },
     addEventListener(type, listener) {
       const typeListeners = listeners.get(type) || [];
