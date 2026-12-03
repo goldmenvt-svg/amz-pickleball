@@ -92,7 +92,9 @@ module.exports = async function handler(req, res) {
       currentContent = current.json;
     } catch (readErr) {
       console.error('[push-videos] Read current file failed:', readErr.message);
-      return res.status(500).json({ error: 'Không đọc được dữ liệu hiện tại trên GitHub để kiểm tra xung đột — vui lòng thử lại.' });
+      // readErr.message only contains our own step names and HTTP status codes — safe to show the admin.
+      const reason = String(readErr.message || '').slice(0, 120);
+      return res.status(500).json({ error: `Không đọc được dữ liệu hiện tại trên GitHub để kiểm tra xung đột — vui lòng thử lại. (${reason})` });
     }
     if (currentContent.lastScan !== videoData.lastScan) {
       return res.status(409).json({

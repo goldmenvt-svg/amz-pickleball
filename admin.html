@@ -4754,8 +4754,9 @@ async function pushVideosToGitHub() {
     return true;
   } catch (err) {
     console.error('GitHub push error:', err);
-    updateSyncStatus('error', 'Lỗi: ' + err.message.substring(0, 80));
-    showToastError('Push thất bại — dùng "Xuất JSON" để cập nhật thủ công');
+    var errText = String((err && err.message) || err).substring(0, 240);
+    updateSyncStatus('error', 'Lỗi: ' + errText);
+    showToastError('Push thất bại: ' + errText);
     return false;
   } finally {
     _ghPushing = false;
