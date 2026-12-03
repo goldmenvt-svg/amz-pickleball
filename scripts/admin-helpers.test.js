@@ -133,5 +133,18 @@ check('buildPublicSnapshot never uses Elo as level and never invents categories'
   assert.deepStrictEqual(Array.from(p.categories), []);
 });
 
+check('removePendingVideos drops only pending videos and counts them', () => {
+  const res = h.removePendingVideos([
+    { id: 'a', status: 'pending' },
+    { id: 'b', status: 'approved', category: 'featured' },
+    { id: 'c', status: 'pending' },
+    { id: 'd', status: 'rejected' },
+    null,
+  ]);
+  assert.strictEqual(res.removed, 2);
+  assert.deepStrictEqual(Array.from(res.kept).filter(Boolean).map((v) => v.id), ['b', 'd']);
+  assert.strictEqual(h.removePendingVideos(undefined).removed, 0);
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed`);
 if (failCount > 0) process.exit(1);
