@@ -1,11 +1,19 @@
 [
   {
-    "slug": "pickleball-la-gi",
-    "title": "Pickleball là gì? Hướng dẫn toàn diện cho người mới",
-    "excerpt": "Tìm hiểu luật chơi, kỹ thuật cơ bản, và tại sao Pickleball đang bùng nổ tại Việt Nam.",
-    "tag": "Hướng dẫn",
-    "date": "2026-06-21",
-    "image": "images/hanh-dong/doi-khang-net.jpg"
+    "slug": "loi-ich-suc-khoe-pickleball",
+    "title": "8 lợi ích sức khỏe khi chơi Pickleball đều đặn",
+    "excerpt": "Tim mạch, đốt calo, sức mạnh cơ bắp, tâm trí và tuổi thọ - Pickleball tốt hơn bạn nghĩ.",
+    "tag": "Sức khỏe",
+    "date": "2026-07-12",
+    "image": "images/hanh-dong/nu-hoc-vien.jpg"
+  },
+  {
+    "slug": "review-vot-pickleball-2026",
+    "title": "Gợi ý 5 vợt Pickleball 2026 cho người mới tại Việt Nam",
+    "excerpt": "So sánh chất liệu, trọng lượng, giá cả. Tìm vợt phù hợp với ngân sách và phong cách chơi của bạn.",
+    "tag": "Review Gear",
+    "date": "2026-07-05",
+    "image": "images/hanh-dong/hanh-dong-dep.jpg"
   },
   {
     "slug": "ky-thuat-serve-pickleball",
@@ -16,19 +24,27 @@
     "image": "images/hanh-dong/tap-luyen-1.jpg"
   },
   {
-    "slug": "review-vot-pickleball-2026",
-    "title": "Top 5 vợt Pickleball tốt nhất 2026 cho người mới tại Việt Nam",
-    "excerpt": "So sánh chất liệu, trọng lượng, giá cả. Tìm vợt phù hợp với ngân sách và phong cách chơi của bạn.",
-    "tag": "Review Gear",
-    "date": "2026-07-05",
-    "image": "images/hanh-dong/hanh-dong-dep.jpg"
+    "slug": "san-pickleball-tphcm",
+    "title": "Kinh nghiệm chọn sân Pickleball TP.HCM 2026",
+    "excerpt": "Đánh giá chi tiết từ người chơi lâu năm: tiêu chí chọn sân chất lượng, những câu hỏi cần hỏi trước khi đặt, và mẹo book giờ vàng tiết kiệm.",
+    "tag": "Đánh giá & Review",
+    "date": "2026-06-26",
+    "image": "images/san/san-toan-canh.jpg"
   },
   {
-    "slug": "loi-ich-suc-khoe-pickleball",
-    "title": "8 lợi ích sức khỏe của Pickleball mà khoa học đã chứng minh",
-    "excerpt": "Tim mạch, đốt calo, sức mạnh cơ bắp, tâm trí và tuổi thọ — Pickleball tốt hơn bạn nghĩ.",
-    "tag": "Sức khỏe",
-    "date": "2026-07-12",
-    "image": "images/hanh-dong/nu-hoc-vien.jpg"
+    "slug": "hoc-pickleball-tu-dau",
+    "title": "Lộ trình 3 tháng: Từ người mới đến thi đấu Pickleball",
+    "excerpt": "Lộ trình thực tế từ HLV theo từng tuần và từng kỹ thuật: grip, serve, dink, drop shot, chiến thuật đôi. Áp dụng đúng phương pháp, 3 tháng là đủ.",
+    "tag": "Hướng dẫn & Kỹ thuật",
+    "date": "2026-06-26",
+    "image": "images/san/san-tap-luyen.jpg"
+  },
+  {
+    "slug": "pickleball-la-gi",
+    "title": "Pickleball là gì? Hướng dẫn toàn diện cho người mới",
+    "excerpt": "Tìm hiểu luật chơi, kỹ thuật cơ bản, và tại sao Pickleball đang phát triển mạnh tại Việt Nam.",
+    "tag": "Hướng dẫn",
+    "date": "2026-06-21",
+    "image": "images/hanh-dong/doi-khang-net.jpg"
   }
 ]

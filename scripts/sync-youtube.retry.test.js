@@ -12,8 +12,6 @@ const {
   isRetryableStatus,
   computeBackoffMs,
   isValidAtomFeed,
-  parseRSSEntries,
-  extractYouTubeId,
   main,
 } = require('./sync-youtube.js');
 

@@ -1,6 +1,6 @@
 User-agent: *
 Allow: /
 Disallow: /admin.html
-Disallow: /data/
+Disallow: /data/players.json
 
 Sitemap: https://amzpickleball.vn/sitemap.xml

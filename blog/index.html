@@ -1,200 +1,513 @@
 <!DOCTYPE html>
 <html lang="vi">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#000000">
-<title>Blog — AMZ Pickleball | Tips, Tin tức, Cộng đồng</title>
-<meta name="description" content="Blog AMZ Pickleball — Tips kỹ thuật, tin tức giải đấu, câu chuyện cộng đồng, và xu hướng Pickleball Việt Nam.">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://amzpickleball.vn/blog/">
-<meta property="og:title" content="Blog — AMZ Pickleball">
-<meta property="og:image" content="https://amzpickleball.vn/logo.jpg">
-<link rel="canonical" href="https://amzpickleball.vn/blog/">
-<link rel="icon" href="../favicon.svg" type="image/svg+xml">
-<link rel="icon" href="../logo.jpg" type="image/jpeg" sizes="any">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-<style>
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-  :root {
-    --bg: #000; --surface: #0d0d0d; --border: rgba(255,255,255,0.06);
-    --text: #f0f0f0; --muted: #606060; --accent: #c8f03a;
-  }
-  body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg); color: var(--text); }
-  a { color: inherit; text-decoration: none; }
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#000000">
+  <title>Blog AMZ Pickleball | Kỹ thuật, Thiết bị & Cộng đồng</title>
+  <meta name="description" content="Blog AMZ Pickleball: hướng dẫn kỹ thuật, kinh nghiệm chọn vợt, tin tức giải đấu và câu chuyện cộng đồng tại 179 Thống Nhất, Phường Vũng Tàu, TP.HCM.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://amzpickleball.vn/blog/">
+  <meta property="og:title" content="Blog AMZ Pickleball | Kỹ thuật, Thiết bị & Cộng đồng">
+  <meta property="og:description" content="Kiến thức kỹ thuật, đánh giá thiết bị và câu chuyện từ cộng đồng AMZ Pickleball.">
+  <meta property="og:image" content="https://amzpickleball.vn/logo.jpg">
+  <meta property="og:locale" content="vi_VN">
+  <link rel="canonical" href="https://amzpickleball.vn/blog/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="../logo.jpg" type="image/jpeg" sizes="any">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.onload=null;this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet"></noscript>
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"SportsActivityLocation","name":"AMZ Pickle Ball Club","url":"https://amzpickleball.vn","address":{"@type":"PostalAddress","streetAddress":"179 Thống Nhất, Phường Vũng Tàu","addressLocality":"TP. Hồ Chí Minh","addressCountry":"VN"},"telephone":"0914859927","openingHours":["Mo-Fr 05:00-22:00","Sa-Su 05:00-23:00"],"sameAs":["https://www.facebook.com/p/AMZ-Pickle-Ball-Club-61574575574795/","https://www.tiktok.com/@amzpickleball.vt"]}
+  </script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg: #000000;
+      --surface: #0d0d0d;
+      --surface2: #141414;
+      --border: rgba(255,255,255,0.06);
+      --text: #f0f0f0;
+      --muted: #606060;
+      --muted2: #383838;
+      --accent: #c8f03a;
+      --font: 'Inter', system-ui, -apple-system, sans-serif;
+      --max: 1200px;
+      --nav: 72px;
+      --r: 12px;
+    }
+    html { scroll-behavior: smooth; font-size: 16px; }
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    a { color: inherit; text-decoration: none; }
+    img { max-width: 100%; display: block; }
+    .container { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
 
-  .blog-nav {
-    position: fixed; top: 0; left: 0; right: 0; z-index: 100;
-    background: rgba(0,0,0,0.85); backdrop-filter: blur(16px);
-    border-bottom: 1px solid var(--border); padding: 16px 24px;
-    display: flex; justify-content: space-between; align-items: center;
-  }
-  .blog-nav-logo { font-size: 15px; font-weight: 800; color: var(--text); }
-  .blog-nav-logo span { color: var(--accent); }
-  .blog-nav-links { display: flex; gap: 20px; font-size: 13px; }
-  .blog-nav-links a { color: var(--muted); font-weight: 500; }
-  .blog-nav-links a:hover { color: var(--text); }
+    .reveal {
+      opacity: 0;
+      transform: translateY(28px);
+      transition: opacity 0.65s ease, transform 0.65s ease;
+    }
+    .reveal.visible { opacity: 1; transform: translateY(0); }
+    .reveal-delay-1 { transition-delay: 0.1s; }
+    .reveal-delay-2 { transition-delay: 0.2s; }
+    @media (prefers-reduced-motion: reduce) {
+      .reveal { opacity: 1; transform: none; transition: none; }
+    }
+    html:not(.js) .reveal { opacity: 1; transform: none; transition: none; }
 
-  .blog-header {
-    padding: 120px 24px 60px; max-width: 960px; margin: 0 auto; text-align: center;
-  }
-  .blog-header-label {
-    font-size: 11px; font-weight: 600; letter-spacing: 0.14em;
-    text-transform: uppercase; color: var(--accent); margin-bottom: 16px;
-  }
-  .blog-header h1 {
-    font-size: clamp(32px, 6vw, 52px); font-weight: 900;
-    letter-spacing: -0.04em; line-height: 1.1; margin-bottom: 16px;
-  }
-  .blog-header p { font-size: 16px; color: var(--muted); max-width: 520px; margin: 0 auto; }
+    .blog-nav {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 100;
+      height: var(--nav);
+      background: rgba(0,0,0,0.88);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+    }
+    .blog-nav-inner {
+      width: 100%;
+      max-width: var(--max);
+      margin: 0 auto;
+      padding: 0 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .blog-nav-logo {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+    .blog-nav-logo img {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      object-fit: contain;
+    }
+    .blog-nav-logo span { color: var(--accent); }
+    .blog-nav-links {
+      display: flex;
+      align-items: center;
+      gap: 32px;
+    }
+    .blog-nav-links a {
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: rgba(240,240,240,0.62);
+      transition: color 0.2s ease;
+    }
+    .blog-nav-links a:hover,
+    .blog-nav-links a.active { color: var(--text); }
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 20px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #000000;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      transition: transform 0.2s ease, opacity 0.2s ease;
+    }
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      opacity: 0.92;
+    }
 
-  .blog-grid {
-    max-width: 960px; margin: 0 auto; padding: 0 24px 80px;
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 24px;
-  }
+    .blog-header {
+      padding: calc(var(--nav) + 96px) 0 72px;
+      border-bottom: 1px solid var(--border);
+    }
+    .blog-eyebrow {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(240,240,240,0.52);
+      margin-bottom: 20px;
+    }
+    .blog-header h1 {
+      font-size: clamp(40px, 6vw, 72px);
+      font-weight: 900;
+      letter-spacing: -0.045em;
+      line-height: 1.02;
+      margin-bottom: 24px;
+      max-width: 780px;
+    }
+    .blog-header p {
+      font-size: 16px;
+      font-weight: 400;
+      color: rgba(240,240,240,0.58);
+      max-width: 540px;
+      line-height: 1.75;
+    }
 
-  .blog-card {
-    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-    overflow: hidden; transition: border-color 0.2s, transform 0.2s;
-  }
-  .blog-card:hover { border-color: rgba(255,255,255,0.12); transform: translateY(-2px); }
-  .blog-card-img {
-    width: 100%; aspect-ratio: 16/9; background: var(--surface);
-    display: block; position: relative; overflow: hidden;
-  }
-  .blog-card-img::before {
-    content: ''; position: absolute; inset: 0;
-    background:
-      linear-gradient(135deg, rgba(200,240,58,0.06), transparent 55%),
-      repeating-linear-gradient(135deg, rgba(255,255,255,0.035) 0 1px, transparent 1px 22px);
-  }
-  .blog-card-img::after {
-    content: ''; position: absolute; width: 130px; height: 130px;
-    right: -35px; bottom: -35px; border: 1px solid rgba(200,240,58,0.22);
-    border-radius: 50%;
-  }
-  .blog-card:nth-child(2n) .blog-card-img::after {
-    right: auto; left: -35px; top: -35px; bottom: auto;
-  }
-  .blog-card:nth-child(3n) .blog-card-img::after {
-    width: 90px; height: 90px; right: 24px; bottom: 24px;
-  }
-  .blog-card-body { padding: 20px; }
-  .blog-card-tag {
-    font-size: 10px; font-weight: 600; letter-spacing: 0.1em;
-    text-transform: uppercase; color: var(--accent); margin-bottom: 8px; display: block;
-  }
-  .blog-card-title {
-    font-size: 17px; font-weight: 800; letter-spacing: -0.02em;
-    line-height: 1.3; margin-bottom: 8px;
-  }
-  .blog-card-excerpt {
-    font-size: 13px; color: var(--muted); line-height: 1.6;
-    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
-    margin-bottom: 12px;
-  }
-  .blog-card-date { font-size: 11px; color: var(--muted); }
+    .blog-main { padding: 80px 0 120px; }
 
-  .blog-footer {
-    border-top: 1px solid var(--border); padding: 24px;
-    text-align: center; font-size: 12px; color: var(--muted);
-  }
-  .blog-footer a { color: var(--muted); }
+    .blog-grid {
+      display: grid;
+      grid-template-columns: repeat(12, 1fr);
+      gap: 24px;
+    }
 
-  @media (max-width: 480px) {
-    .blog-nav-links { display: none; }
-    .blog-grid { grid-template-columns: 1fr; }
-  }
-</style>
+    .blog-card {
+      grid-column: span 4;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.25s ease, transform 0.25s ease, background 0.25s ease;
+    }
+    .blog-card:hover {
+      border-color: rgba(255,255,255,0.16);
+      background: var(--surface2);
+      transform: translateY(-4px);
+    }
+    .blog-card:first-child {
+      grid-column: span 12;
+      display: grid;
+      grid-template-columns: 1.25fr 1fr;
+      align-items: stretch;
+    }
+    .blog-card-img {
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      background: var(--surface2);
+      position: relative;
+      overflow: hidden;
+    }
+    .blog-card:first-child .blog-card-img {
+      aspect-ratio: auto;
+      min-height: 360px;
+    }
+    .blog-card-img img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transition: transform 0.5s ease;
+    }
+    .blog-card:hover .blog-card-img img {
+      transform: scale(1.04);
+    }
+    .blog-card-body {
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+    }
+    .blog-card:first-child .blog-card-body {
+      padding: 48px 44px;
+      justify-content: center;
+    }
+    .blog-card-tag {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: rgba(240,240,240,0.52);
+      margin-bottom: 12px;
+      display: inline-block;
+    }
+    .blog-card-title {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.3;
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+    .blog-card:first-child .blog-card-title {
+      font-size: clamp(24px, 3vw, 34px);
+      font-weight: 900;
+      letter-spacing: -0.035em;
+      line-height: 1.18;
+      margin-bottom: 16px;
+    }
+    .blog-card-excerpt {
+      font-size: 14px;
+      color: rgba(240,240,240,0.56);
+      line-height: 1.7;
+      margin-bottom: 24px;
+      flex: 1;
+    }
+    .blog-card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: rgba(240,240,240,0.45);
+    }
+    .blog-card-read {
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      font-size: 11px;
+    }
+
+    .blog-cta-strip {
+      margin-top: 80px;
+      padding: 56px 48px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+      flex-wrap: wrap;
+    }
+    .blog-cta-strip h2 {
+      font-size: clamp(24px, 3.5vw, 36px);
+      font-weight: 900;
+      letter-spacing: -0.035em;
+      line-height: 1.15;
+      margin-bottom: 8px;
+    }
+    .blog-cta-strip p {
+      font-size: 15px;
+      color: rgba(240,240,240,0.56);
+    }
+
+    .blog-footer {
+      border-top: 1px solid var(--border);
+      padding: 40px 0;
+      font-size: 13px;
+      color: rgba(240,240,240,0.45);
+    }
+    .blog-footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .blog-footer-links {
+      display: flex;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+    .blog-footer a:hover { color: var(--text); }
+
+    @media (max-width: 1024px) {
+      .blog-card { grid-column: span 6; }
+      .blog-card:first-child { grid-template-columns: 1fr; }
+      .blog-card:first-child .blog-card-img { min-height: 280px; }
+      .blog-card:first-child .blog-card-body { padding: 32px; }
+    }
+    @media (max-width: 768px) {
+      .container, .blog-nav-inner { padding: 0 18px; }
+      .blog-nav-links a:not(.btn-primary) { display: none; }
+      .blog-header { padding: calc(var(--nav) + 56px) 0 48px; }
+      .blog-main { padding: 48px 0 88px; }
+      .blog-card, .blog-card:first-child { grid-column: span 12; }
+      .blog-cta-strip { padding: 36px 24px; }
+    }
+  </style>
 </head>
 <body>
+  <script>document.documentElement.classList.add('js')</script>
 
-<nav class="blog-nav">
-  <a href="../" class="blog-nav-logo">AMZ<span>.</span> Pickleball</a>
-  <div class="blog-nav-links">
-    <a href="../">Trang chủ</a>
-    <a href="./" style="color:var(--text);">Blog</a>
-    <a href="../#lien-he">Liên hệ</a>
-  </div>
-</nav>
-
-<header class="blog-header">
-  <p class="blog-header-label">AMZ Pickleball Blog</p>
-  <h1>Tips, tin tức &<br>cộng đồng Pickleball</h1>
-  <p>Kiến thức, kỹ thuật, và câu chuyện từ cộng đồng AMZ Pickleball.</p>
-</header>
-
-<!-- BLOG-POSTS-START -->
-<div class="blog-grid">
-
-  <a href="posts/loi-ich-suc-khoe-pickleball.html" class="blog-card">
-    <div class="blog-card-img"></div>
-    <div class="blog-card-body">
-      <span class="blog-card-tag">Sức khỏe</span>
-      <h2 class="blog-card-title">8 lợi ích sức khỏe của Pickleball mà khoa học đã chứng minh</h2>
-      <p class="blog-card-excerpt">Tim mạch, đốt calo, sức mạnh cơ bắp, tâm trí và tuổi thọ — Pickleball tốt hơn bạn nghĩ.</p>
-      <span class="blog-card-date">12 Tháng 7, 2026</span>
+  <nav class="blog-nav" aria-label="Điều hướng chính">
+    <div class="blog-nav-inner">
+      <a href="../" class="blog-nav-logo">
+        <picture>
+          <source srcset="../logo.webp" type="image/webp">
+          <img src="../logo.jpg" alt="AMZ Pickleball" width="40" height="40">
+        </picture>
+        <div>AMZ<span>.</span> PICKLEBALL</div>
+      </a>
+      <div class="blog-nav-links">
+        <a href="../">Trang chủ</a>
+        <a href="../#courts">Không gian sân</a>
+        <a href="../#bang-gia">Bảng giá</a>
+        <a href="./" class="active">Blog</a>
+        <a href="../#lien-he" class="btn-primary">Đặt sân ngay</a>
+      </div>
     </div>
-  </a>
+  </nav>
 
-  <a href="posts/review-vot-pickleball-2026.html" class="blog-card">
-    <div class="blog-card-img"></div>
-    <div class="blog-card-body">
-      <span class="blog-card-tag">Review Gear</span>
-      <h2 class="blog-card-title">Top 5 vợt Pickleball tốt nhất 2026 cho người mới tại Việt Nam</h2>
-      <p class="blog-card-excerpt">So sánh chất liệu, trọng lượng, giá cả. Tìm vợt phù hợp với ngân sách và phong cách chơi của bạn.</p>
-      <span class="blog-card-date">5 Tháng 7, 2026</span>
+  <header class="blog-header">
+    <div class="container">
+      <p class="blog-eyebrow reveal">AMZ Pickleball Journal</p>
+      <h1 class="reveal reveal-delay-1">Kỹ thuật, thiết bị và câu chuyện cộng đồng</h1>
+      <p class="reveal reveal-delay-2">Cẩm nang thực tế từ huấn luyện viên và cộng đồng người chơi tại AMZ Pickle Ball Club - 179 Thống Nhất, Phường Vũng Tàu, TP.HCM.</p>
     </div>
-  </a>
+  </header>
 
-  <a href="posts/ky-thuat-serve-pickleball.html" class="blog-card">
-    <div class="blog-card-img"></div>
-    <div class="blog-card-body">
-      <span class="blog-card-tag">Kỹ thuật</span>
-      <h2 class="blog-card-title">Kỹ thuật Serve Pickleball chuẩn: Hướng dẫn từng bước cho người mới</h2>
-      <p class="blog-card-excerpt">Serve đúng cách từ đầu: cách đứng, cầm vợt, tung bóng và 3 kiểu serve phổ biến nhất. Tránh 5 lỗi mà 90% người mới mắc phải.</p>
-      <span class="blog-card-date">28 Tháng 6, 2026</span>
+  <main class="blog-main">
+    <div class="container">
+      <!-- BLOG-POSTS-START -->
+      <div class="blog-grid">
+
+        <a href="posts/loi-ich-suc-khoe-pickleball.html" class="blog-card reveal">
+          <div class="blog-card-img">
+            <picture>
+              <source srcset="../images/hanh-dong/nu-hoc-vien.webp" type="image/webp">
+              <img src="../images/hanh-dong/nu-hoc-vien.jpg" alt="Người chơi tập luyện Pickleball tại sân AMZ" width="1200" height="2596">
+            </picture>
+          </div>
+          <div class="blog-card-body">
+            <span class="blog-card-tag">Sức khỏe</span>
+            <h2 class="blog-card-title">8 lợi ích sức khỏe khi chơi Pickleball đều đặn</h2>
+            <p class="blog-card-excerpt">Tim mạch, đốt calo, sức mạnh cơ bắp, phản xạ linh hoạt và kết nối xã hội tích cực khi duy trì lịch chơi đều đặn mỗi tuần.</p>
+            <div class="blog-card-meta">
+              <time datetime="2026-07-12">12 Tháng 7, 2026</time>
+              <span class="blog-card-read">Đọc bài viết →</span>
+            </div>
+          </div>
+        </a>
+
+        <a href="posts/review-vot-pickleball-2026.html" class="blog-card reveal">
+          <div class="blog-card-img">
+            <picture>
+              <source srcset="../images/hanh-dong/hanh-dong-dep.webp" type="image/webp">
+              <img src="../images/hanh-dong/hanh-dong-dep.jpg" alt="Kỹ thuật đánh bóng và chọn vợt Pickleball" loading="lazy" width="1200" height="800">
+            </picture>
+          </div>
+          <div class="blog-card-body">
+            <span class="blog-card-tag">Review Gear</span>
+            <h2 class="blog-card-title">Gợi ý 5 vợt Pickleball 2026 cho người mới tại Việt Nam</h2>
+            <p class="blog-card-excerpt">So sánh chất liệu mặt vợt, độ dày lõi tổ ong, trọng lượng và mức giá để chọn cây vợt đầu tiên phù hợp phong cách chơi.</p>
+            <div class="blog-card-meta">
+              <time datetime="2026-07-05">5 Tháng 7, 2026</time>
+              <span class="blog-card-read">Đọc bài viết →</span>
+            </div>
+          </div>
+        </a>
+
+        <a href="posts/ky-thuat-serve-pickleball.html" class="blog-card reveal reveal-delay-1">
+          <div class="blog-card-img">
+            <picture>
+              <source srcset="../images/hanh-dong/tap-luyen-1.webp" type="image/webp">
+              <img src="../images/hanh-dong/tap-luyen-1.jpg" alt="Huấn luyện kỹ thuật giao bóng Pickleball tại AMZ" loading="lazy" width="1200" height="800">
+            </picture>
+          </div>
+          <div class="blog-card-body">
+            <span class="blog-card-tag">Kỹ thuật</span>
+            <h2 class="blog-card-title">Kỹ thuật Serve Pickleball chuẩn: Hướng dẫn từng bước cho người mới</h2>
+            <p class="blog-card-excerpt">Serve đúng luật ngay từ buổi đầu: tư thế đứng, cách cầm vợt, điểm tiếp xúc bóng và 3 kiểu giao bóng ổn định nhất.</p>
+            <div class="blog-card-meta">
+              <time datetime="2026-06-28">28 Tháng 6, 2026</time>
+              <span class="blog-card-read">Đọc bài viết →</span>
+            </div>
+          </div>
+        </a>
+
+        <a href="posts/san-pickleball-tphcm.html" class="blog-card reveal reveal-delay-2">
+          <div class="blog-card-img">
+            <picture>
+              <source srcset="../images/san/san-toan-canh.webp" type="image/webp">
+              <img src="../images/san/san-toan-canh.jpg" alt="Toàn cảnh 8 sân tiêu chuẩn tại AMZ Pickleball" loading="lazy" width="1200" height="1600">
+            </picture>
+          </div>
+          <div class="blog-card-body">
+            <span class="blog-card-tag">Đánh giá & Review</span>
+            <h2 class="blog-card-title">Kinh nghiệm chọn sân Pickleball TP.HCM 2026</h2>
+            <p class="blog-card-excerpt">Tiêu chí chọn mặt sân chuẩn thi đấu, hệ thống mái che, ánh sáng LED chống chói và kinh nghiệm đặt lịch khung giờ tiết kiệm.</p>
+            <div class="blog-card-meta">
+              <time datetime="2026-06-26">26 Tháng 6, 2026</time>
+              <span class="blog-card-read">Đọc bài viết →</span>
+            </div>
+          </div>
+        </a>
+
+        <a href="posts/hoc-pickleball-tu-dau.html" class="blog-card reveal">
+          <div class="blog-card-img">
+            <picture>
+              <source srcset="../images/san/san-tap-luyen.webp" type="image/webp">
+              <img src="../images/san/san-tap-luyen.jpg" alt="Buổi học Pickleball cho người mới bắt đầu" loading="lazy" width="1200" height="1600">
+            </picture>
+          </div>
+          <div class="blog-card-body">
+            <span class="blog-card-tag">Hướng dẫn & Kỹ thuật</span>
+            <h2 class="blog-card-title">Lộ trình 3 tháng: Từ người mới đến thi đấu Pickleball</h2>
+            <p class="blog-card-excerpt">Lộ trình thực tế từ huấn luyện viên theo từng giai đoạn: làm quen grip, serve, dink tại kitchen line, drop shot và phối hợp đánh đôi.</p>
+            <div class="blog-card-meta">
+              <time datetime="2026-06-26">26 Tháng 6, 2026</time>
+              <span class="blog-card-read">Đọc bài viết →</span>
+            </div>
+          </div>
+        </a>
+
+        <a href="posts/pickleball-la-gi.html" class="blog-card reveal reveal-delay-1">
+          <div class="blog-card-img">
+            <picture>
+              <source srcset="../images/hanh-dong/doi-khang-net.webp" type="image/webp">
+              <img src="../images/hanh-dong/doi-khang-net.jpg" alt="Thi đấu đối kháng tại khu vực lưới Pickleball" loading="lazy" width="1200" height="800">
+            </picture>
+          </div>
+          <div class="blog-card-body">
+            <span class="blog-card-tag">Hướng dẫn</span>
+            <h2 class="blog-card-title">Pickleball là gì? Hướng dẫn toàn diện cho người mới</h2>
+            <p class="blog-card-excerpt">Tổng quan luật chơi cơ bản, cách tính điểm, vùng Non-Volley Zone (Kitchen) và những điều cần chuẩn bị khi lần đầu ra sân.</p>
+            <div class="blog-card-meta">
+              <time datetime="2026-06-21">21 Tháng 6, 2026</time>
+              <span class="blog-card-read">Đọc bài viết →</span>
+            </div>
+          </div>
+        </a>
+
+      </div>
+      <!-- BLOG-POSTS-END -->
+
+      <section class="blog-cta-strip reveal" aria-label="Đặt sân tại AMZ Pickleball">
+        <div>
+          <h2>Sẵn sàng trải nghiệm trên sân thực tế?</h2>
+          <p>8 sân tiêu chuẩn, AMZ Cafe ngay cạnh sân và coach hướng dẫn miễn phí cho người mới bắt đầu.</p>
+        </div>
+        <a href="../#lien-he" class="btn-primary" style="padding:14px 28px;font-size:13px;">Đặt sân ngay</a>
+      </section>
     </div>
-  </a>
+  </main>
 
-  <a href="posts/san-pickleball-tphcm.html" class="blog-card">
-    <div class="blog-card-img"></div>
-    <div class="blog-card-body">
-      <span class="blog-card-tag">Đánh giá & Review</span>
-      <h2 class="blog-card-title">Top sân Pickleball TP.HCM uy tín nhất 2026</h2>
-      <p class="blog-card-excerpt">Đánh giá chi tiết từ người chơi lâu năm — tiêu chí chọn sân chất lượng, những câu hỏi cần hỏi trước khi đặt, và mẹo book giờ vàng tiết kiệm nhất.</p>
-      <span class="blog-card-date">26 Tháng 6, 2026</span>
+  <footer class="blog-footer">
+    <div class="container blog-footer-inner">
+      <p>&copy; 2026 AMZ Pickle Ball Club · 179 Thống Nhất, Phường Vũng Tàu, TP. Hồ Chí Minh</p>
+      <div class="blog-footer-links">
+        <a href="../">Trang chủ</a>
+        <a href="../#bang-gia">Bảng giá</a>
+        <a href="../#events">Giải đấu</a>
+        <a href="../#lien-he">Liên hệ: 0914 859 927</a>
+      </div>
     </div>
-  </a>
+  </footer>
 
-  <a href="posts/hoc-pickleball-tu-dau.html" class="blog-card">
-    <div class="blog-card-img"></div>
-    <div class="blog-card-body">
-      <span class="blog-card-tag">Hướng dẫn & Kỹ thuật</span>
-      <h2 class="blog-card-title">Lộ trình 3 tháng: Từ người mới đến thi đấu Pickleball</h2>
-      <p class="blog-card-excerpt">Lộ trình thực tế từ HLV — từng tuần, từng kỹ thuật: grip, serve, dink, drop shot, chiến thuật đôi. Áp dụng đúng phương pháp, 3 tháng là đủ.</p>
-      <span class="blog-card-date">26 Tháng 6, 2026</span>
-    </div>
-  </a>
-
-  <a href="posts/pickleball-la-gi.html" class="blog-card">
-    <div class="blog-card-img"></div>
-    <div class="blog-card-body">
-      <span class="blog-card-tag">Hướng dẫn</span>
-      <h2 class="blog-card-title">Pickleball là gì? Hướng dẫn toàn diện cho người mới</h2>
-      <p class="blog-card-excerpt">Tìm hiểu luật chơi, kỹ thuật cơ bản, và tại sao Pickleball đang bùng nổ tại Việt Nam.</p>
-      <span class="blog-card-date">21 Tháng 6, 2026</span>
-    </div>
-  </a>
-
-</div>
-<!-- BLOG-POSTS-END -->
-
-<footer class="blog-footer">
-  <p>&copy; 2026 AMZ Pickle Ball Club · <a href="../">Trang chủ</a> · <a href="./">Blog</a> · <a href="../#lien-he">Liên hệ</a></p>
-</footer>
-
+  <script>
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('visible');
+          observer.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
+    document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
+  </script>
 </body>
 </html>
