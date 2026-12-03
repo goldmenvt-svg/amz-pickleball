@@ -86,6 +86,7 @@ var _fsdb = firebase.firestore();
   .btn-outline:hover { border-color: var(--muted); }
   .btn-sm { padding: 5px 10px; font-size: 12px; }
   .btn-danger { background: var(--red-btn); color: white; }
+  .btn[hidden] { display: none; }
   .btn-danger:hover { opacity: 0.9; }
 
   table { width: 100%; border-collapse: collapse; }
@@ -754,6 +755,9 @@ var _fsdb = firebase.firestore();
       </div>
 
       <div id="vtab-pending">
+        <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+          <button type="button" class="btn btn-danger" id="btnDeleteAllPending" onclick="deleteAllPendingVideos()" style="white-space:normal;text-align:center;max-width:100%;">Xóa hẳn tất cả video chờ duyệt</button>
+        </div>
         <div class="video-cards" id="pending-videos"></div>
       </div>
       <div id="vtab-approved" style="display:none">
@@ -4424,6 +4428,11 @@ function buildPublicSnapshot(tournamentsArr, playersArr, nowIso) {
     skippedDrafts: (tournamentsArr || []).length - publicTournaments.length
   };
 }
+function removePendingVideos(videos) {
+  var kept = [], removed = 0;
+  (videos || []).forEach(function(v) { if (v && v.status === 'pending') removed++; else kept.push(v); });
+  return { kept: kept, removed: removed };
+}
 // === ADMIN PURE HELPERS END ===
 
 // === AUTH (Firebase) ===
@@ -4719,7 +4728,7 @@ function schedulePush() {
 }
 
 async function pushVideosToGitHub() {
-  if (_ghPushing) return;
+  if (_ghPushing) return false;
   _ghPushing = true;
   updateSyncStatus('pending', 'Đang push lên GitHub...');
   try {
@@ -4735,17 +4744,19 @@ async function pushVideosToGitHub() {
         updateSyncStatus('error', 'Danh sách video vừa được cập nhật tự động — đã tải bản mới, vui lòng duyệt lại.');
         showToastError('Danh sách video vừa thay đổi — đã tải bản mới nhất, vui lòng duyệt lại.');
         await loadVideoData();
-        return;
+        return false;
       }
       throw new Error(err.error || res.status);
     }
     try { localStorage.removeItem(VIDEO_DB_KEY); } catch (e) {}
     updateSyncStatus('ok', 'Đã push lên GitHub — web cập nhật trong ~30s');
     toast('Đã push lên GitHub — Vercel đang deploy...');
+    return true;
   } catch (err) {
     console.error('GitHub push error:', err);
     updateSyncStatus('error', 'Lỗi: ' + err.message.substring(0, 80));
     showToastError('Push thất bại — dùng "Xuất JSON" để cập nhật thủ công');
+    return false;
   } finally {
     _ghPushing = false;
   }
@@ -5586,6 +5597,11 @@ function renderVideos() {
 function renderPendingVideos() {
   var list = videoData.videos.filter(function(v) { return v.status === 'pending'; });
   var container = document.getElementById('pending-videos');
+  var delAllBtn = document.getElementById('btnDeleteAllPending');
+  if (delAllBtn) {
+    delAllBtn.hidden = !list.length;
+    delAllBtn.textContent = 'Xóa hẳn tất cả video chờ duyệt (' + list.length + ')';
+  }
   if (!list.length) {
     container.innerHTML = '<div class="video-empty"><p>Không có video nào chờ duyệt</p></div>';
     return;
@@ -5593,7 +5609,7 @@ function renderPendingVideos() {
   var html = '';
   list.forEach(function(v) {
     var actions =
-      '<select onchange="setVideoBadge(\'' + v.id + '\', this.value)" style="font-size:11px">' +
+      '<select onchange="setVideoBadge(' + jsArg(v.id) + ', this.value)" style="font-size:11px" aria-label="Loại video">' +
         '<option value="Thi đấu"' + (v.badge === 'Thi đấu' ? ' selected' : '') + '>Thi đấu</option>' +
         '<option value="Tập luyện"' + (v.badge === 'Tập luyện' ? ' selected' : '') + '>Tập luyện</option>' +
         '<option value="Sự kiện"' + (v.badge === 'Sự kiện' ? ' selected' : '') + '>Sự kiện</option>' +
@@ -5727,6 +5743,24 @@ function deleteVideo(id) {
   saveVideoData(); renderVideos();
   toast('Đã xóa video');
   schedulePush();
+}
+
+async function deleteAllPendingVideos() {
+  var res = removePendingVideos(videoData.videos);
+  if (!res.removed) { toast('Không có video nào chờ duyệt'); return; }
+  if (!confirm('Xóa HẲN ' + res.removed + ' video đang chờ duyệt?\n\n' +
+    '• Không thể hoàn tác.\n' +
+    '• Video đã duyệt và đã từ chối giữ nguyên.\n' +
+    '• Bot quét tự động có thể thêm lại một số video vào Chờ duyệt ở các lần quét sau.')) return;
+  var btn = document.getElementById('btnDeleteAllPending');
+  if (btn) btn.disabled = true;
+  videoData.videos = res.kept;
+  saveVideoData(); renderVideos();
+  if (_ghPushTimer) { clearTimeout(_ghPushTimer); _ghPushTimer = null; }
+  var ok = await pushVideosToGitHub();
+  if (btn) btn.disabled = false;
+  if (ok) toast('Đã xóa ' + res.removed + ' video chờ duyệt — web cập nhật sau ~30 giây');
+  else showToastError('Chưa xóa được trên web. Danh sách đã được tải lại — hãy bấm xóa lần nữa.');
 }
 
 function exportVideosJSON() {
