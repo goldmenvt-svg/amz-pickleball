@@ -741,42 +741,6 @@
       "approvedAt": null,
       "category": "featured",
       "status": "rejected"
-    },
-    {
-      "id": "yt_b8poY6vT0g8",
-      "platform": "youtube",
-      "platformId": "b8poY6vT0g8",
-      "title": "Utah Black Diamonds vs Atlanta Bouncers at the MLP Chicago",
-      "description": "Watch the MLP Match: Utah Black Diamonds vs Atlanta Bouncers at the MLP Chicago • Utah Black Diamonds • Atlanta Bouncers ...",
-      "channelTitle": "Major League Pickleball",
-      "thumbnail": "https://i.ytimg.com/vi/b8poY6vT0g8/mqdefault.jpg",
-      "publishedAt": "2026-07-24",
-      "priority": 4,
-      "duration": "49:14",
-      "viewCount": 4049,
-      "badge": "Thi đấu",
-      "addedAt": "2026-07-25T05:48:21.155Z",
-      "approvedAt": null,
-      "category": "featured",
-      "status": "approved"
-    },
-    {
-      "id": "yt_3XVOcR84398",
-      "platform": "youtube",
-      "platformId": "3XVOcR84398",
-      "title": "Las Vegas Night Owls vs SoCal Hard Eights at the MLP Chicago",
-      "description": "Watch the MLP Match: Las Vegas Night Owls vs SoCal Hard Eights at the MLP Chicago • Las Vegas Night Owls • SoCal Hard ...",
-      "channelTitle": "Major League Pickleball",
-      "thumbnail": "https://i.ytimg.com/vi/3XVOcR84398/mqdefault.jpg",
-      "publishedAt": "2026-07-24",
-      "priority": 4,
-      "duration": "1:24:23",
-      "viewCount": 2348,
-      "badge": "Thi đấu",
-      "addedAt": "2026-07-25T05:48:21.155Z",
-      "approvedAt": null,
-      "category": "featured",
-      "status": "approved"
     }
   ]
 }
