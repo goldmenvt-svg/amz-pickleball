@@ -26,7 +26,7 @@ d:\website test\
 - **Styling:** Tailwind CSS v4
 - **Animation:** Framer Motion hoặc GSAP ScrollTrigger
 - **Language:** TypeScript
-- **Fonts:** `next/font` với Google Fonts (Inter)
+- **Fonts:** `next/font` với Google Fonts (Archivo + Be Vietnam Pro, theo `design-system.md`)
 - **Icons:** Lucide React hoặc Phosphor Icons
 - **Deployment:** Vercel
 

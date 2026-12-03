@@ -19,7 +19,7 @@ alwaysApply: false
 Thứ tự sections theo đúng flow này:
 
 1. **Hero** — Full-viewport, headline lớn, sub-text, 2 CTAs; proof row chỉ khi dữ liệu đã được xác minh
-2. **Marquee strip** — Thin, muted, chỉ là separator tinh tế
+2. **Marquee strip** — Chữ hẹp lớn (Archivo), 2 hàng chạy ngược chiều, xen kẽ chữ đặc/chữ viền, chấm lime ngăn cách; chỉ dùng thông tin đã xác minh
 3. **Services** — Editorial numbered list (không phải card grid)
 4. **About** — Split layout; chỉ dùng số liệu đã được xác minh
 5. **Stats** — Chỉ hiển thị số liệu có nguồn hiện hành; nếu chưa có thì bỏ section

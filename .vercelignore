@@ -1,21 +1,28 @@
-node_modules/
-scripts/
-reports/
-screenshots/
-.claude/
-CLAUDE.md
-package.json
-package-lock.json
-*.mjs
-verify.js
-*-compare-*.png
-*-desktop.png
-*-mobile.png
-final-*.png
-v2-*.png
-screenshot*.png
-contact-*.png
-compare-*.png
-godly.website_*.png
-wp-upload/
-hinh anh/
+# Allowlist: deploy only what the public site needs.
+# Everything else (internal docs, AI config, tooling, review bundles,
+# local worktrees) must never be served from amzpickleball.vn.
+/*
+
+!/index.html
+!/404.html
+!/admin.html
+!/blog/
+!/images/
+!/data/
+!/api/
+!/middleware.js
+!/vercel.json
+!/sw.js
+!/manifest.json
+!/robots.txt
+!/sitemap.xml
+!/favicon.svg
+!/logo.jpg
+!/logo.webp
+!/google16e297235f744fdc.html
+!/085d644bb33e4eaca5d422fa3d3572ef.txt
+
+# Inside allowed folders: keep heavy or dev-only files out.
+*.md
+.DS_Store
+Thumbs.db

@@ -1,4 +1,4 @@
-const CACHE = 'amz-v2';
+const CACHE = 'amz-v4';
 const OFFLINE_ASSETS = [
   '/',
   '/index.html',
@@ -23,17 +23,28 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  const url = new URL(e.request.url);
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  // Range requests (video seeking) and large media must bypass the cache.
+  if (req.headers.has('range') || url.pathname.endsWith('.mp4')) return;
 
   e.respondWith(
-    fetch(e.request)
+    fetch(req)
       .then(res => {
-        const clone = res.clone();
-        caches.open(CACHE).then(c => c.put(e.request, clone));
+        if (res.ok && res.status === 200 && res.type === 'basic') {
+          const clone = res.clone();
+          caches.open(CACHE).then(c => c.put(req, clone));
+        }
         return res;
       })
-      .catch(() => caches.match(e.request).then(r => r || caches.match('/index.html')))
+      .catch(() =>
+        caches.match(req).then(r => {
+          if (r) return r;
+          if (req.mode === 'navigate') return caches.match('/index.html');
+          return Response.error();
+        })
+      )
   );
 });
