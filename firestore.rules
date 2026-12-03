@@ -4,7 +4,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return request.auth != null
-          && request.auth.token.email == "goldmenvt@gmail.com";
+          && request.auth.token.email_verified == true
+          && request.auth.token.email =="goldmenvt@gmail.com";
     }
 
     // TD-03: đăng ký công khai KHÔNG cần đăng nhập (form dat-san/giai-dau),
@@ -45,9 +46,20 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // Public player profile (name, rating, Elo, club) — readable by anyone for rankings.
+    // Contact/personal fields must never be stored here: they live in /player_contacts.
+    // Deploy order: run the admin "Chuyển SĐT/email sang vùng riêng" migration first,
+    // otherwise updates to not-yet-migrated documents are rejected by this rule.
     match /players/{playerId} {
       allow read: if true;
-      allow write: if isAdmin();
+      allow create, update: if isAdmin()
+          && !request.resource.data.keys().hasAny(['phone', 'email', 'note', 'birth_year', 'location']);
+      allow delete: if isAdmin();
+    }
+
+    // Admin-only personal data of players (phone, email, note, birth_year, location).
+    match /player_contacts/{playerId} {
+      allow read, write: if isAdmin();
     }
 
     match /tournaments/{tournamentId} {

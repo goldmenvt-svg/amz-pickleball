@@ -1,4 +1,4 @@
-const CACHE = 'amz-v4';
+const CACHE = 'amz-v5';
 const OFFLINE_ASSETS = [
   '/',
   '/index.html',
@@ -29,6 +29,8 @@ self.addEventListener('fetch', e => {
   if (url.origin !== location.origin) return;
   // Range requests (video seeking) and large media must bypass the cache.
   if (req.headers.has('range') || url.pathname.endsWith('.mp4')) return;
+  // Never cache the admin panel or API responses (authenticated / personal data).
+  if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/api/')) return;
 
   e.respondWith(
     fetch(req)
