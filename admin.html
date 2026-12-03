@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- trigger-first-build-after-ignored-build-step-fix: 2026-09-02 -->
 <html lang="vi">
 <head>
 <meta charset="UTF-8">
@@ -134,6 +135,20 @@ var _fsdb = firebase.firestore();
   .form-input:focus, .form-select:focus, .form-textarea:focus { border-color: var(--accent); }
   .form-textarea { min-height: 80px; resize: vertical; }
   .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  /* dd/mm/yyyy overlay — enabled only where ::-webkit-datetime-edit is supported, so an
+     engine without it never shows native text and overlay text stacked on top of each other. */
+  .date-dmy-wrap { position: relative; }
+  .date-dmy-overlay { display: none; }
+  @supports selector(input::-webkit-datetime-edit) {
+    .date-dmy-input::-webkit-datetime-edit,
+    .date-dmy-input::-webkit-datetime-edit-fields-wrapper { color: transparent; }
+    .date-dmy-overlay {
+      display: block; position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
+      font-size: 14px; color: var(--text); pointer-events: none; white-space: nowrap;
+    }
+    .date-dmy-overlay.is-placeholder { color: var(--muted); }
+  }
 
   .actions-cell { display: flex; gap: 4px; }
   .icon-btn {
@@ -1102,8 +1117,12 @@ var _fsdb = firebase.firestore();
       <input type="hidden" id="t-id">
       <div class="form-group"><label class="form-label">Tên giải *</label><input class="form-input" id="t-name" placeholder="AMZ Open Lần 2"></div>
       <div class="form-row">
-        <div class="form-group"><label class="form-label">Ngày bắt đầu *</label><input class="form-input" id="t-start" type="date"></div>
-        <div class="form-group"><label class="form-label">Ngày kết thúc</label><input class="form-input" id="t-end" type="date"></div>
+        <div class="form-group"><label class="form-label">Ngày bắt đầu *</label>
+          <div class="date-dmy-wrap"><input class="form-input date-dmy-input" id="t-start" type="date"><span class="date-dmy-overlay" id="t-start-dmy" aria-hidden="true"></span></div>
+        </div>
+        <div class="form-group"><label class="form-label">Ngày kết thúc</label>
+          <div class="date-dmy-wrap"><input class="form-input date-dmy-input" id="t-end" type="date"><span class="date-dmy-overlay" id="t-end-dmy" aria-hidden="true"></span></div>
+        </div>
       </div>
       <div class="form-row">
         <div class="form-group"><label class="form-label">Địa điểm</label><input class="form-input" id="t-venue" placeholder="Sân AMZ Pickleball"></div>
@@ -1709,6 +1728,8 @@ function openTournamentModal(id) {
   document.getElementById('t-name').value = t ? t.name : '';
   document.getElementById('t-start').value = t ? (t.start_date || t.date || '') : '';
   document.getElementById('t-end').value = t ? (t.end_date || '') : '';
+  syncDateDmyDisplay('t-start');
+  syncDateDmyDisplay('t-end');
   document.getElementById('t-venue').value = t ? (t.venue || 'Sân AMZ Pickleball') : 'Sân AMZ Pickleball';
   document.getElementById('t-courts').value = t ? (t.court_count || 8) : 8;
   document.getElementById('t-status').value = t ? (t.status || 'open') : 'open';
@@ -1796,9 +1817,9 @@ function renderTournaments2() {
       var sn = tournamentStatusName(t.status);
       html += '<tr>' +
         '<td><strong>' + esc(t.name) + '</strong><div style="font-size:11px;color:var(--muted);margin-top:2px;">' + esc(t.venue || '') + '</div></td>' +
-        '<td>' + esc(t.start_date || '—') + (t.end_date && t.end_date !== t.start_date ? ' → ' + esc(t.end_date) : '') + '</td>' +
+        '<td>' + esc(formatDateDMY(t.start_date) || '—') + (t.end_date && t.end_date !== t.start_date ? ' → ' + esc(formatDateDMY(t.end_date)) : '') + '</td>' +
         '<td>' + t.court_count + ' sân</td>' +
-        '<td>' + evCount + ' nội dung</td>' +
+        '<td><button class="btn btn-sm btn-outline" onclick="openEventModalForTournament(\'' + t.id + '\')" title="Xem / thêm nội dung thi đấu cho giải này">' + evCount + ' nội dung</button></td>' +
         '<td>' + regCount + ' đội</td>' +
         '<td><span class="badge ' + sc + '">' + sn + '</span></td>' +
         '<td class="actions-cell">' +
@@ -1811,6 +1832,18 @@ function renderTournaments2() {
 }
 
 // === EVENTS ===
+// Shortcut from the Tournaments list: jump to the Events page filtered to this tournament
+// and open the create-event modal with it pre-selected, so a tournament with an existing
+// event doesn't need a separate trip through the sidebar to add another one.
+function openEventModalForTournament(tournamentId) {
+  document.querySelector('[data-page="events"]').click();
+  var filterSel = document.getElementById('filterEventTournament');
+  if (filterSel) filterSel.value = tournamentId;
+  renderEvents();
+  openEventModal();
+  document.getElementById('ev-tournament').value = tournamentId;
+}
+
 function openEventModal(id) {
   var ev = id ? events.find(function(x) { return x.id === id; }) : null;
   document.getElementById('eventModalTitle').textContent = ev ? 'Sửa nội dung' : 'Tạo nội dung thi đấu';
@@ -2203,7 +2236,7 @@ function renderRegistrations2() {
         '<td><span class="badge ' + payClass + '">' + (r.payment_status === 'paid' ? 'Đã TT' : 'Chưa TT') + '</span></td>' +
         '<td><span class="badge ' + stClass + '">' + esc(r.status) + '</span></td>' +
         '<td>' + checkin + '</td>' +
-        '<td style="font-size:12px;color:var(--muted)">' + esc(r.created_at ? r.created_at.substring(0,10) : '—') + '</td>' +
+        '<td style="font-size:12px;color:var(--muted)">' + esc(r.created_at ? formatDateDMY(r.created_at.substring(0,10)) : '—') + '</td>' +
         '<td class="actions-cell" style="white-space:nowrap">' + actions + '</td>' +
         '</tr>';
     });
@@ -4293,7 +4326,7 @@ function renderDashboard2() {
   var html = '';
   recent.forEach(function(p) {
     var name = p.full_name || p.name || '?';
-    html += '<tr><td><strong>' + esc(name) + '</strong></td><td>' + esc(p.phone || '—') + '</td><td>' + (p.amz_rating || p.self_rating || '—') + '</td><td style="color:var(--muted);font-size:12px">' + esc(p.created_at ? p.created_at.substring(0,10) : '—') + '</td></tr>';
+    html += '<tr><td><strong>' + esc(name) + '</strong></td><td>' + esc(p.phone || '—') + '</td><td>' + (p.amz_rating || p.self_rating || '—') + '</td><td style="color:var(--muted);font-size:12px">' + esc(p.created_at ? formatDateDMY(p.created_at.substring(0,10)) : '—') + '</td></tr>';
   });
   var el = document.getElementById('recent-players');
   if (el) el.innerHTML = html || '<tr><td colspan="4" style="text-align:center;padding:40px;color:var(--muted)">Chưa có VĐV</td></tr>';
@@ -4490,16 +4523,8 @@ document.querySelectorAll('[data-page]').forEach(function(btn) {
 function openModal(id) { document.getElementById(id).classList.add('open'); }
 function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 document.querySelectorAll('.modal-overlay').forEach(function(m) {
-  // Close on backdrop press-and-release, tracked via Pointer Events (not click) so a native
-  // <input type="date">/<input type="color"> picker's dismiss interaction can never masquerade
-  // as a backdrop click (that was the original bug: a dismiss click's target could resolve to
-  // the overlay even though the interaction genuinely started inside the modal, closing it
-  // before the user could pick a date). A press only counts as "on the backdrop" if it BOTH
-  // starts (pointerdown) and ends (pointerup) directly on the overlay element itself, as the
-  // SAME pointer (same pointerId) — so a drag that starts on the backdrop and ends inside the
-  // modal, or vice versa, never closes it, and two different simultaneous pointers can't combine
-  // to fake a close. pointercancel (e.g. the platform takes over the gesture, such as opening a
-  // native picker or starting a scroll/gesture-nav) unconditionally forgets the pending press.
+  // Close only if a press both starts (pointerdown) and ends (pointerup) on the overlay
+  // itself, same pointerId — not on `click` alone, which native date/color pickers can spoof.
   var downPointerId = null;
   m.addEventListener('pointerdown', function(e) { downPointerId = (e.target === m) ? e.pointerId : null; });
   m.addEventListener('pointerup', function(e) {
@@ -4507,6 +4532,33 @@ document.querySelectorAll('.modal-overlay').forEach(function(m) {
     downPointerId = null;
   });
   m.addEventListener('pointercancel', function(e) { downPointerId = null; });
+});
+
+// dd/mm/yyyy display sync for native ISO <input type="date"> fields (t-start/t-end). The
+// input's own .value stays ISO (yyyy-mm-dd) always — only the overlay text is reformatted.
+function formatDateDMY(iso) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  return m ? (m[3] + '/' + m[2] + '/' + m[1]) : '';
+}
+function syncDateDmyDisplay(inputId) {
+  var input = document.getElementById(inputId);
+  var overlay = document.getElementById(inputId + '-dmy');
+  if (!input || !overlay) return;
+  var dmy = formatDateDMY(input.value);
+  overlay.textContent = dmy || 'dd/mm/yyyy';
+  overlay.classList.toggle('is-placeholder', !dmy);
+}
+['t-start', 't-end'].forEach(function(id) {
+  var input = document.getElementById(id);
+  if (!input) return;
+  input.addEventListener('input', function() { syncDateDmyDisplay(id); });
+  input.addEventListener('change', function() { syncDateDmyDisplay(id); });
+  // Open the native calendar on any click on the field, not just the tiny icon —
+  // the overlay hides the native text so clicking the text area needs this to help.
+  input.addEventListener('click', function() {
+    if (typeof input.showPicker === 'function') { try { input.showPicker(); } catch (e) {} }
+  });
+  syncDateDmyDisplay(id);
 });
 
 document.getElementById('searchPlayer').addEventListener('input', function() { renderPlayers2(this.value); });
