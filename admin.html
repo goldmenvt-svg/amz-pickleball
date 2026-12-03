@@ -975,7 +975,7 @@ var _fsdb = firebase.firestore();
         <div class="card-body">
           <p style="font-size:13px;color:var(--muted);margin-bottom:12px;">
             Số điện thoại, email, ghi chú, năm sinh và nơi ở của VĐV được chuyển sang vùng dữ liệu chỉ admin đọc được.
-            Chỉ cần chạy <strong>một lần</strong>, trước khi cập nhật quy tắc bảo mật Firestore. Có thể chạy lại an toàn.
+            Bước 1: cập nhật quy tắc Firestore (firestore.rules). Bước 2: tải lại trang rồi bấm nút dưới đây — chỉ cần <strong>một lần</strong>, chạy lại cũng an toàn.
           </p>
           <button type="button" class="btn btn-primary" id="btnMigrateContacts" onclick="migrateContactsToPrivate()">Chuyển SĐT/email sang vùng riêng</button>
           <p id="contactMigrationResult" role="status" style="font-size:13px;margin-top:10px;"></p>
@@ -1322,6 +1322,27 @@ function showLoading(v) {
   if (el) { if (v) el.classList.add('show'); else el.classList.remove('show'); }
 }
 
+// player_contacts needs the updated firestore.rules. Until the owner publishes them,
+// reading it is denied: fall back to the legacy behaviour (contacts stay on players docs).
+var _contactsAvailable = false;
+var _contactsNoticeShown = false;
+async function loadPlayerContacts() {
+  var byId = {};
+  try {
+    var snap = await _fsdb.collection('player_contacts').get();
+    snap.docs.forEach(function(d) { byId[d.id] = d.data(); });
+    _contactsAvailable = true;
+  } catch (e) {
+    _contactsAvailable = false;
+    console.warn('player_contacts unavailable (firestore.rules not updated yet):', e && e.code);
+    if (!_contactsNoticeShown) {
+      _contactsNoticeShown = true;
+      showToastError('Chưa bật bảo mật SĐT/email: cần cập nhật quy tắc Firestore (xem trang Import).');
+    }
+  }
+  return byId;
+}
+
 async function loadAll() {
   showLoading(true);
   try {
@@ -1331,11 +1352,9 @@ async function loadAll() {
       _fsdb.collection('events').get(),
       _fsdb.collection('registrations').get(),
       _fsdb.collection('groups').get(),
-      _fsdb.collection('matches').get(),
-      _fsdb.collection('player_contacts').get()
+      _fsdb.collection('matches').get()
     ]);
-    var contactsById = {};
-    snaps[6].docs.forEach(function(d) { contactsById[d.id] = d.data(); });
+    var contactsById = await loadPlayerContacts();
     // Legacy public docs may still carry contact fields until the one-time migration runs;
     // values from the admin-only player_contacts collection win.
     players       = snaps[0].docs.map(function(d) { return Object.assign({id:d.id}, d.data(), contactsById[d.id] || {}); });
@@ -1576,16 +1595,20 @@ async function savePlayer() {
   try {
     var batch = _fsdb.batch();
     var ref = id ? _fsdb.collection('players').doc(id) : _fsdb.collection('players').doc();
+    if (!_contactsAvailable) {
+      // Legacy mode (rules not updated yet): keep contact fields on the player doc.
+      parts = { publicData: Object.assign({}, data), contact: {} };
+    }
     if (id) {
       var publicUpdate = Object.assign({}, parts.publicData);
-      CONTACT_FIELDS.forEach(function(k) { publicUpdate[k] = firebase.firestore.FieldValue.delete(); });
+      if (_contactsAvailable) CONTACT_FIELDS.forEach(function(k) { publicUpdate[k] = firebase.firestore.FieldValue.delete(); });
       batch.update(ref, publicUpdate);
     } else {
       parts.publicData.created_at = new Date().toISOString();
       if (data.elo_score == null) parts.publicData.elo_score = 1000;
       batch.set(ref, parts.publicData);
     }
-    batch.set(_fsdb.collection('player_contacts').doc(ref.id), parts.contact, { merge: true });
+    if (_contactsAvailable) batch.set(_fsdb.collection('player_contacts').doc(ref.id), parts.contact, { merge: true });
     await batch.commit();
     if (id) {
       var idx = players.findIndex(function(x) { return x.id === id; });
@@ -1640,7 +1663,7 @@ async function deletePlayer(id) {
   try {
     var delBatch = _fsdb.batch();
     delBatch.delete(_fsdb.collection('players').doc(id));
-    delBatch.delete(_fsdb.collection('player_contacts').doc(id));
+    if (_contactsAvailable) delBatch.delete(_fsdb.collection('player_contacts').doc(id));
     await delBatch.commit();
     players = players.filter(function(x) { return x.id !== id; });
     renderPlayers2(); updateCounts2(); toast('Đã xóa VĐV');
@@ -5368,18 +5391,18 @@ async function writeImportData() {
           full_name: r.full_name, gender: r.gender, amz_rating: parseFloat(r.amz_rating),
           source: 'admin_import', import_batch_id: importBatchId, created_at: nowIso
         }});
-        ops.push({ ref: _fsdb.collection('player_contacts').doc(pRef.id), data: {
-          phone: normalizePhone(r.phone), email: r.email || '', note: r.note || ''
-        }});
+        var contact_pRef = { phone: normalizePhone(r.phone), email: r.email || '', note: r.note || '' };
+        if (_contactsAvailable) ops.push({ ref: _fsdb.collection('player_contacts').doc(pRef.id), data: contact_pRef });
+        else Object.assign(ops[ops.length - 1].data, contact_pRef);
       } else if (r.action === 'create_player_create_registration') {
         var pRef2 = _fsdb.collection('players').doc();
         ops.push({ ref: pRef2, data: {
           full_name: r.full_name, gender: r.gender, amz_rating: parseFloat(r.amz_rating),
           source: 'admin_import', import_batch_id: importBatchId, created_at: nowIso
         }});
-        ops.push({ ref: _fsdb.collection('player_contacts').doc(pRef2.id), data: {
-          phone: normalizePhone(r.phone), email: r.email || '', note: r.note || ''
-        }});
+        var contact_pRef2 = { phone: normalizePhone(r.phone), email: r.email || '', note: r.note || '' };
+        if (_contactsAvailable) ops.push({ ref: _fsdb.collection('player_contacts').doc(pRef2.id), data: contact_pRef2 });
+        else Object.assign(ops[ops.length - 1].data, contact_pRef2);
         var rRef = _fsdb.collection('registrations').doc();
         ops.push({ ref: rRef, data: {
           event_id: eventId, player_1_id: pRef2.id, player_2_id: null,
@@ -5422,6 +5445,12 @@ async function writeImportData() {
 async function migrateContactsToPrivate() {
   var btn = document.getElementById('btnMigrateContacts');
   var out = document.getElementById('contactMigrationResult');
+  await loadPlayerContacts();
+  if (!_contactsAvailable) {
+    out.textContent = 'Chưa chuyển được: cần cập nhật quy tắc Firestore (firestore.rules) trước, rồi tải lại trang và bấm lại.';
+    showToastError('Cần cập nhật quy tắc Firestore trước khi chuyển dữ liệu.');
+    return;
+  }
   showLoading(true);
   try {
     var snap = await _fsdb.collection('players').get();
@@ -5443,7 +5472,7 @@ async function migrateContactsToPrivate() {
       });
       await batch.commit();
     }
-    out.textContent = '✓ Đã chuyển ' + todo.length + ' VĐV. Giờ có thể cập nhật quy tắc bảo mật Firestore.';
+    out.textContent = '✓ Đã chuyển ' + todo.length + ' VĐV. SĐT/email giờ chỉ admin đọc được.';
     toast('Đã chuyển dữ liệu liên hệ của ' + todo.length + ' VĐV');
     await loadAll();
   } catch (e) {

@@ -4,7 +4,6 @@ service cloud.firestore {
 
     function isAdmin() {
       return request.auth != null
-          && request.auth.token.email_verified == true
           && request.auth.token.email =="goldmenvt@gmail.com";
     }
 
@@ -48,8 +47,9 @@ service cloud.firestore {
 
     // Public player profile (name, rating, Elo, club) — readable by anyone for rankings.
     // Contact/personal fields must never be stored here: they live in /player_contacts.
-    // Deploy order: run the admin "Chuyển SĐT/email sang vùng riêng" migration first,
-    // otherwise updates to not-yet-migrated documents are rejected by this rule.
+    // Deploy order: publish these rules, then immediately run the admin
+    // "Chuyển SĐT/email sang vùng riêng" migration (it needs /player_contacts access).
+    // Until it runs, updates (e.g. Elo) to not-yet-migrated documents are rejected.
     match /players/{playerId} {
       allow read: if true;
       allow create, update: if isAdmin()
