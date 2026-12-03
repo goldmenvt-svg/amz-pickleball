@@ -2,6 +2,34 @@ const REPO      = 'goldmenvt-svg/amz-pickleball';
 const FILE_PATH = 'data/videos.json';
 const BRANCH    = 'master';
 
+// Reads the current file from the GitHub Contents API and returns { sha, json }.
+// For files larger than 1 MB the Contents API returns metadata only
+// (content "" and encoding "none"), so the body is fetched again with the
+// raw media type, which supports files up to 100 MB.
+async function readCurrentFile(fetchImpl, ghToken) {
+  const url = `https://api.github.com/repos/${REPO}/contents/${FILE_PATH}?ref=${BRANCH}&t=${Date.now()}`;
+  const metaRes = await fetchImpl(url, {
+    headers: { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github.v3+json' },
+    cache: 'no-store',
+  });
+  if (!metaRes.ok) throw new Error(`GitHub metadata read failed: ${metaRes.status}`);
+  const meta = await metaRes.json();
+  if (!meta || !meta.sha) throw new Error('GitHub metadata has no sha');
+
+  let text;
+  if (meta.content && meta.encoding === 'base64') {
+    text = Buffer.from(meta.content, 'base64').toString('utf-8');
+  } else {
+    const rawRes = await fetchImpl(url, {
+      headers: { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github.raw' },
+      cache: 'no-store',
+    });
+    if (!rawRes.ok) throw new Error(`GitHub raw read failed: ${rawRes.status}`);
+    text = await rawRes.text();
+  }
+  return { sha: meta.sha, json: JSON.parse(text) };
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -52,24 +80,18 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const getRes = await fetch(
-      `https://api.github.com/repos/${REPO}/contents/${FILE_PATH}?ref=${BRANCH}&t=${Date.now()}`,
-      { headers: { Authorization: `Bearer ${ghToken}`, Accept: 'application/vnd.github.v3+json' }, cache: 'no-store' }
-    );
-    if (!getRes.ok) {
-      return res.status(500).json({ error: 'Không đọc được dữ liệu hiện tại trên GitHub để kiểm tra xung đột — vui lòng thử lại.' });
-    }
-    const current = await getRes.json();
-    const sha = current.sha;
-
     // TD-10: chống ghi đè âm thầm. lastScan chỉ bị cron (sync-youtube/video-discover)
     // thay đổi — admin approve/reject không đụng tới field này. Nếu lastScan hiện tại
     // trên GitHub khác với lastScan mà client đang giữ (baseline lúc admin tải dữ liệu),
     // nghĩa là cron đã ghi thêm/duyệt video sau khi admin tải — từ chối ghi đè.
+    let sha;
     let currentContent;
     try {
-      currentContent = JSON.parse(Buffer.from(current.content, 'base64').toString('utf-8'));
-    } catch {
+      const current = await readCurrentFile(fetch, ghToken);
+      sha = current.sha;
+      currentContent = current.json;
+    } catch (readErr) {
+      console.error('[push-videos] Read current file failed:', readErr.message);
       return res.status(500).json({ error: 'Không đọc được dữ liệu hiện tại trên GitHub để kiểm tra xung đột — vui lòng thử lại.' });
     }
     if (currentContent.lastScan !== videoData.lastScan) {
@@ -109,3 +131,6 @@ module.exports = async function handler(req, res) {
     return res.status(500).json({ error: err.message });
   }
 };
+
+// Exposed for scripts/push-videos.test.js
+module.exports.readCurrentFile = readCurrentFile;
