@@ -1,19 +1,4 @@
 {
-  "lastUpdated": "2026-07-02T05:12:09.160Z",
-  "events": [
-    {
-      "id": "fha59nql4wvirwTx0IsD",
-      "name": "Giao Lưu Sen Quê",
-      "date": "2026-12-11",
-      "status": "open",
-      "venue": "Sân AMZ Pickleball",
-      "court_count": 8,
-      "description": "giải thương cao nhất 100 triệu",
-      "note": "giải thương cao nhất 100 triệu",
-      "levels": "",
-      "type": "Giải đấu",
-      "maxTeams": 0,
-      "image": ""
-    }
-  ]
+  "lastUpdated": "2026-12-04T09:07:13.311Z",
+  "events": []
 }
