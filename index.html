@@ -1407,6 +1407,29 @@
     .news-body p { font-size: 14px; color: var(--muted); line-height: 1.65; margin-bottom: 16px; flex: 1; }
     .news-date { font-size: 12px; color: rgba(240,240,240,0.45); padding-top: 14px; border-top: 1px solid var(--border); }
 
+    /* ─── FACEBOOK FEED ─── */
+    .fb-section { border-top: 1px solid var(--border); background: var(--surface); }
+    .fb-card .news-thumb { position: relative; }
+    .fb-card .news-thumb.empty { display: flex; align-items: center; justify-content: center; }
+    .fb-card .news-thumb.empty span { font-weight: 900; font-size: 40px; letter-spacing: 0.06em; color: var(--muted2); }
+    .fb-card .news-body p {
+      display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+      color: rgba(240,240,240,0.78); white-space: pre-line;
+    }
+    .fb-badges { position: absolute; top: 12px; left: 12px; display: flex; gap: 6px; }
+    .fb-badge {
+      font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase;
+      padding: 5px 8px; border-radius: 3px; background: rgba(6,8,10,0.82); color: var(--text);
+      border: 1px solid var(--border-hi);
+    }
+    .fb-badge.tour { background: var(--accent); color: #06080a; border-color: var(--accent); }
+    .fb-badge.video::before { content: '▶ '; }
+    .fb-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 14px; border-top: 1px solid var(--border); }
+    .fb-foot .news-date { border-top: 0; padding-top: 0; }
+    .fb-link { font-size: 12px; font-weight: 600; color: var(--text); letter-spacing: 0.04em; }
+    .fb-card:hover .fb-link, .fb-card:focus-visible .fb-link { color: var(--accent); }
+    .fb-head-meta { font-size: 12px; color: var(--muted); margin-top: 12px; }
+
     /* ─── FAQ ─── */
     .faq { border-top: 1px solid var(--border); background: var(--surface); }
     .faq-layout {
@@ -2999,6 +3022,22 @@
         </div>
       </div>
     </section>
+
+    <!-- ─── FACEBOOK FEED ─── -->
+    <section class="fb-section" id="tin-facebook" hidden>
+      <div class="container">
+        <div class="section-intro">
+          <div>
+            <span class="label reveal">Cập nhật từ Fanpage</span>
+            <h2 class="reveal reveal-wipe reveal-delay-1">Tin mới<br><span class="dim">từ Facebook AMZ.</span></h2>
+            <p class="fb-head-meta reveal reveal-delay-2" id="fbUpdated"></p>
+          </div>
+          <a href="https://www.facebook.com/p/AMZ-Pickle-Ball-Club-61574575574795/" target="_blank" rel="noopener noreferrer" class="btn btn-outline reveal reveal-delay-2">Theo dõi Fanpage</a>
+        </div>
+        <div class="news-grid" id="fbGrid"></div>
+      </div>
+    </section>
+
 
     <!-- ─── NEWS ─── -->
     <section class="news-section" id="tin-tuc">
@@ -5192,6 +5231,56 @@
           grid.querySelectorAll('.reveal').forEach(function(el) { obs.observe(el); });
         })
         .catch(function() { grid.closest('section').style.display = 'none'; });
+    })();
+
+    // ═══ FACEBOOK FEED (data/facebook-posts.json, synced by .github/workflows/facebook-sync.yml) ═══
+    (function() {
+      var grid = document.getElementById('fbGrid');
+      if (!grid) return;
+      var section = document.getElementById('tin-facebook');
+      var PAGE = 'https://www.facebook.com/p/AMZ-Pickle-Ball-Club-61574575574795/';
+      function fmtDate(iso) {
+        var d = new Date(iso);
+        return isNaN(d) ? '' : d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      }
+      function safeFbUrl(u) { return /^https:\/\/(www\.|m\.)?facebook\.com\//.test(u || '') ? u : PAGE; }
+      function safeImg(u) { return /^images\/fb\/[\w-]+\.webp$/.test(u || '') ? u : ''; }
+      fetchWithTimeout('data/facebook-posts.json', 5000)
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+          var posts = ((data && data.posts) || []).filter(function(p) { return p.text || (p.images && p.images.length); }).slice(0, 6);
+          if (!posts.length) return;
+          grid.innerHTML = posts.map(function(p, i) {
+            var delay = i % 3 ? ' reveal-delay-' + (i % 3) : '';
+            var img = safeImg(p.images && p.images[0]);
+            var first = (p.text || '').split('\n')[0];
+            var alt = first ? first.slice(0, 90) : 'Bài đăng Facebook AMZ';
+            var badges = (p.tournament ? '<span class="fb-badge tour">Giải đấu</span>' : '') +
+              (p.type === 'video' ? '<span class="fb-badge video">Video</span>' : '');
+            return '<a href="' + escapeHTML(safeFbUrl(p.permalink)) + '" target="_blank" rel="noopener noreferrer" class="news-card fb-card reveal' + delay + '">' +
+              '<div class="news-thumb' + (img ? '' : ' empty') + '">' +
+                (img ? '<img src="' + escapeHTML(img) + '" alt="' + escapeHTML(alt) + '" loading="lazy" decoding="async">' : '<span aria-hidden="true">AMZ</span>') +
+                (badges ? '<div class="fb-badges">' + badges + '</div>' : '') +
+              '</div>' +
+              '<div class="news-body">' +
+                '<p>' + escapeHTML(p.text || '') + '</p>' +
+                '<div class="fb-foot"><time class="news-date" datetime="' + escapeHTML(p.date || '') + '">' + fmtDate(p.date) + '</time>' +
+                '<span class="fb-link">Xem trên Facebook →</span></div>' +
+              '</div></a>';
+          }).join('');
+          var upd = document.getElementById('fbUpdated');
+          if (upd && data.lastUpdated) upd.textContent = 'Cập nhật tự động · ' + fmtDate(data.lastUpdated);
+          section.hidden = false;
+          var items = section.querySelectorAll('.reveal');
+          if (!('IntersectionObserver' in window)) { items.forEach(function(el) { el.classList.add('visible'); }); return; }
+          var obs = new IntersectionObserver(function(entries) {
+            entries.forEach(function(e) {
+              if (e.isIntersecting) { e.target.classList.add('visible'); obs.unobserve(e.target); }
+            });
+          }, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
+          items.forEach(function(el) { obs.observe(el); });
+        })
+        .catch(function() {});
     })();
 
     // FAQ accordion

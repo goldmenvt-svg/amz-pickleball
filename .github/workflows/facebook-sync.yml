@@ -1,0 +1,54 @@
+name: Facebook sync
+
+on:
+  schedule:
+    - cron: '0 1,10 * * *'   # 08:00 and 17:00 Vietnam time
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Chỉ đọc thử, không ghi gì (true/false)'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: facebook-posts-writer
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: master
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+
+      - name: Run offline tests
+        run: node scripts/facebook-sync.test.js
+
+      - name: Sync Facebook posts
+        env:
+          FB_PAGE_ID: ${{ secrets.FB_PAGE_ID }}
+          FB_PAGE_TOKEN: ${{ secrets.FB_PAGE_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DRY_RUN: ${{ github.event.inputs.dry_run == 'true' && '1' || '0' }}
+        run: node scripts/facebook-sync.js
+
+      - name: Commit and push
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        run: |
+          git config user.name "AMZ Facebook Bot"
+          git config user.email "bot@amzpickleball.vn"
+          git add data/facebook-posts.json images/fb
+          git diff --staged --quiet || git commit -m "chore: sync facebook $(date +%Y-%m-%d-%H%M)"
+          git push
