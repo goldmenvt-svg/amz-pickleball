@@ -6,6 +6,8 @@
 - **Người quyết định:** Owner
 - **Liên quan:** ADR-0002 (Firestore single source of truth), ADR-0004 (app-nextjs fate), ADR-0005 (court schedule source of truth), `docs/operations/AMZ_1_YEAR_TOURNAMENT_BRIEF.md`, `docs/operations/AMZ_1_YEAR_TOURNAMENT_DATA_CHECKLIST.md`
 
+> **Sửa đổi 2026-12-04 (Owner quyết định):** bỏ ràng buộc "đúng 32 VĐV / 16 cặp". Ghép cặp chạy với **số lượng VĐV hợp lệ bất kỳ (≥ 2)**; nếu số lẻ, 1 VĐV (chọn theo mã bốc thăm) giữ nguyên đăng ký cá nhân. Có 2 chế độ: **Ngẫu nhiên** và **Cân bằng trình độ** (mạnh ghép với yếu theo `amz_rating`). Nội dung `mixed` luôn ghép 1 nam – 1 nữ. Mỗi lần ghép có **mã bốc thăm** (`pairing_seed`) và `pairing_mode` được lưu cùng `pairing_batch_id` để tái lập. Công thức điểm cặp (mục 7) giữ nguyên, làm tròn 2 chữ số thập phân. Mục 8 bên dưới đã cập nhật theo sửa đổi này.
+
 > **Ghi nhận triển khai (R25.08B, 2026-08-04):** lịch sử Git xác nhận các bước đăng ký cá nhân, helper, preview, lưu kết quả và xác nhận an toàn đã được triển khai. Các câu “chưa triển khai code” bên dưới là trạng thái lịch sử tại thời điểm soạn ADR, không còn mô tả mã hiện tại. Trạng thái ADR vẫn là `Proposed` cho tới khi Owner ratify.
 
 ## 1. Trạng thái
@@ -84,8 +86,9 @@ pair_adjusted_score = pair_base_score + gender_adjustment
 - **Random không phải random thuần túy** — là random có điều kiện, dựa trên `pair_adjusted_score` (rating + gender) để hỗ trợ cân bằng sức mạnh, không random vị trí hoàn toàn ngẫu nhiên.
 - **Không cho VĐV tự chọn đồng đội.**
 - **Không ghép cặp thủ công theo cảm tính** dưới bất kỳ hình thức nào, kể cả BTC tự ghép tay rồi nhập kết quả vào hệ thống.
-- Trình Thấp: đủ 32 VĐV hợp lệ (theo mục 5) → hệ thống tự động random thành 16 cặp.
-- Trình Cao: đủ 32 VĐV hợp lệ (theo mục 5) → hệ thống tự động random thành 16 cặp.
+- Mỗi nhóm trình: tối thiểu 2 VĐV hợp lệ (theo mục 5) → hệ thống ghép thành ⌊n/2⌋ cặp; nếu n lẻ, 1 VĐV chọn theo mã bốc thăm chưa có cặp (sửa đổi 2026-12-04, trước đây yêu cầu đúng 32 VĐV → 16 cặp).
+- Chế độ **Ngẫu nhiên**: xáo trộn theo mã bốc thăm. Chế độ **Cân bằng**: sắp theo `amz_rating`, ghép người mạnh nhất với người yếu nhất.
+- Nội dung đôi nam nữ (`mixed`): luôn ghép 1 nam – 1 nữ; người dư của giới nhiều hơn chưa có cặp.
 - Không random chéo giữa 2 `event_id` (không ghép Trình Thấp với Trình Cao).
 
 ## 9. Chính sách merge đăng ký sau khi ghép cặp (Merge policy)

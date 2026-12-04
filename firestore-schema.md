@@ -185,6 +185,25 @@
 | entry_fee | number | Phí tham dự, mặc định 0 |
 | created_at | string | ISO 8601 |
 | updated_at | string | ISO 8601 |
+| draw_seed | string\|null | Mã bốc thăm chia bảng (tái lập kết quả), vd `K7PQ-3XMA` |
+| draw_group_count | number\|null | Số bảng đã chọn khi bốc thăm |
+| draw_algo_version | number\|null | Phiên bản thuật toán bốc thăm (hiện `1`) |
+| bracket_revision | number | Tăng mỗi lần chốt chia bảng |
+| knockout_generated | boolean | Đã tạo vòng loại trực tiếp chưa |
+| knockout_match_ids | string[] | Id các trận vòng loại trực tiếp |
+| final_match_id | string\|null | Id trận chung kết |
+
+## /groups/{groupId}
+> Bảng đấu vòng tròn của một nội dung (admin.html tạo khi chốt bốc thăm)
+
+| Trường | Kiểu | Mô tả |
+|---|---|---|
+| event_id | string | ref `/events/{id}` |
+| name | string | "Bảng A", "Bảng B"… |
+| group_order | number | 1, 2, 3… |
+| team_ids | string[] | Id `registrations` trong bảng (có từ 2026-12; bảng cũ không có — suy ra từ trận) |
+| seed_pot | number[] | Nhóm hạt giống của từng đội, cùng thứ tự với `team_ids` |
+| bracket_revision | number | Lần chốt chia bảng |
 
 ### Sub-collection: /tournaments/{id}/registrations/{regId}
 | Trường | Kiểu | Mô tả |
@@ -203,25 +222,23 @@
 ---
 
 ## /matches/{matchId}
-> Kết quả trận đấu — dùng để tính ELO
+> Trận đấu do admin.html tạo (vòng bảng + vòng loại trực tiếp). `team_*_id` là id `registrations`.
 
 | Trường | Kiểu | Mô tả |
 |--------|------|-------|
-| tournamentId | string | |
-| round | string | "Vòng 1" / "Tứ kết" / "Bán kết" / "Chung kết" |
-| category | string | |
-| team1.player1Id | string | |
-| team1.player2Id | string\|null | null nếu đơn |
-| team1.score | number[] | [21, 18, 15] |
-| team2.player1Id | string | |
-| team2.player2Id | string\|null | |
-| team2.score | number[] | |
-| winnerId | string | playerId hoặc "team1"/"team2" |
-| eloProcessed | boolean | Đã tính ELO chưa |
-| playedAt | string | ISO string |
-| note | string | |
-| createdAt | string | |
-| updatedAt | string | |
+| event_id | string | ref `/events/{id}` |
+| group_id | string\|null | ref `/groups/{id}`; `null` với trận vòng loại trực tiếp |
+| round_type | string | `group` / `round_of_16` / `quarterfinal` / `semifinal` / `final` |
+| round | number | Lượt trong vòng tròn (vòng bảng) |
+| match_number | number | Số thứ tự trận trong bảng |
+| round_index / bracket_pos | number | Vị trí trong nhánh đấu (vòng loại trực tiếp) |
+| team_a_id / team_b_id | string\|null | `null` = chờ đội thắng trận trước |
+| next_match_id / next_slot | string\|null | Trận kế tiếp và ô (`a`/`b`) nhận đội thắng |
+| court_number / scheduled_time | number\|null / string\|null | Sân và giờ thi đấu |
+| score_a / score_b / winner_id | number\|null / string\|null | Kết quả |
+| status | string | `scheduled` / `completed` |
+| bracket_revision | number | Lần chốt chia bảng |
+| elo_* , result_revision, last_result_* | — | Do transaction lưu điểm ghi (xem `commitScoreAndEloTransaction`); lịch sử trong sub-collection `result_revisions` |
 
 ---
 

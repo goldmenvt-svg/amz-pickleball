@@ -87,6 +87,11 @@ var _fsdb = firebase.firestore();
   .btn-sm { padding: 5px 10px; font-size: 12px; }
   .btn-danger { background: var(--red-btn); color: white; }
   .btn[hidden] { display: none; }
+  .draw-options { display: grid; gap: 10px; margin: 12px 0; }
+  .draw-check { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; min-height: 44px; }
+  .draw-check input { width: 20px; height: 20px; }
+  .draw-seed { font-size: 12px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .draw-seed strong { color: var(--text); letter-spacing: 0.04em; }
   .btn-danger:hover { opacity: 0.9; }
 
   table { width: 100%; border-collapse: collapse; }
@@ -591,6 +596,13 @@ var _fsdb = firebase.firestore();
           </div>
           <div class="card-body">
             <div class="hint-box" id="autopair-status">Chọn nội dung thi đấu để xem trạng thái dữ liệu.</div>
+            <div class="form-group" style="margin-top:12px;">
+              <label class="form-label" for="autopair-mode">Cách ghép</label>
+              <select class="form-select" id="autopair-mode">
+                <option value="random">Ngẫu nhiên</option>
+                <option value="balanced">Cân bằng trình độ (mạnh ghép với yếu)</option>
+              </select>
+            </div>
             <button class="btn btn-primary" style="width:100%;margin:12px 0 0;" onclick="previewAutoPairing()" id="btn-autopair-preview" disabled>Xem trước ghép cặp</button>
             <div id="autopair-repreview-note" style="display:none;font-size:12px;color:var(--orange);margin-top:6px;">⚠ Bấm "Bốc lại preview" sẽ tạo phương án khác. Chỉ phương án đang hiển thị cuối cùng mới được lưu.</div>
             <div id="autopair-preview" style="display:none;margin-top:16px;">
@@ -599,9 +611,10 @@ var _fsdb = firebase.firestore();
                 Bấm nút lưu bên dưới để ghi kết quả ghép cặp vào hệ thống.
               </div>
               <table>
-                <thead><tr><th>#</th><th>VĐV 1</th><th>Giới tính 1</th><th>Điểm AMZ 1</th><th>VĐV 2</th><th>Giới tính 2</th><th>Điểm AMZ 2</th><th>Hệ số giới tính</th><th>Điểm cặp</th></tr></thead>
+                <thead><tr><th>#</th><th>VĐV 1</th><th>Giới tính 1</th><th>Trình 1</th><th>VĐV 2</th><th>Giới tính 2</th><th>Trình 2</th><th>Điều chỉnh giới tính</th><th>Điểm cặp</th></tr></thead>
                 <tbody id="autopair-preview-table"></tbody>
               </table>
+              <div id="autopair-unpaired" class="hint-box" style="display:none;margin-top:12px;"></div>
               <button class="btn btn-outline" style="width:100%;margin-top:14px;" onclick="saveAutoPairingResults()" id="btn-autopair-save" disabled>Lưu kết quả ghép cặp</button>
             </div>
           </div>
@@ -614,28 +627,39 @@ var _fsdb = firebase.firestore();
             </div>
             <div class="card-body">
               <table>
-                <thead><tr><th>#</th><th>Đội thi đấu</th><th>ELO TB</th></tr></thead>
+                <thead><tr><th>#</th><th>Đội thi đấu</th><th>Điểm phong độ</th></tr></thead>
                 <tbody id="bracket-teams-table"></tbody>
               </table>
             </div>
           </div>
           <div>
             <div class="hint-box" id="bracket-hint">Chọn nội dung thi đấu để xem gợi ý chia bảng.</div>
-            <button class="btn btn-primary" style="width:100%;margin-bottom:8px;" onclick="generateBracketPreview()" id="btn-gen-bracket" disabled>Tự động chia bảng</button>
-            <button class="btn btn-outline" style="width:100%;display:none;" onclick="resetBracket()" id="btn-reset-bracket">Reset bảng đấu</button>
+            <div class="draw-options" id="bracket-draw-options">
+              <div class="form-group">
+                <label class="form-label" for="bracket-group-count">Số bảng</label>
+                <select class="form-select" id="bracket-group-count" onchange="onBracketGroupCountChange()"></select>
+              </div>
+              <label class="draw-check"><input type="checkbox" id="bracket-avoid-club" checked> Tránh 2 đội cùng CLB vào chung bảng</label>
+            </div>
+            <button class="btn btn-primary" style="width:100%;margin-bottom:8px;" onclick="generateBracketPreview()" id="btn-gen-bracket" disabled>Bốc thăm chia bảng</button>
+            <button class="btn btn-outline" style="width:100%;display:none;" onclick="resetBracket()" id="btn-reset-bracket">Chia lại từ đầu</button>
           </div>
         </div>
         <div id="bracket-preview" style="display:none;margin-top:24px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-            <div class="section-title" style="margin:0;border:none;">Bảng chia (preview)</div>
-            <button class="btn btn-primary" onclick="confirmBracket()">✓ Xác nhận & Tạo trận đấu</button>
+            <div>
+              <div class="section-title" style="margin:0;border:none;">Kết quả bốc thăm (chưa lưu)</div>
+              <div class="draw-seed" id="bracket-seed-info"></div>
+            </div>
+            <button class="btn btn-primary" id="btn-confirm-bracket" onclick="confirmBracket()">✓ Chốt bảng &amp; tạo lịch đấu</button>
           </div>
+          <div id="bracket-club-warning" class="hint-box" style="display:none;margin-bottom:12px;"></div>
           <div id="bracket-groups-preview" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;"></div>
         </div>
         <div id="bracket-done" style="display:none;">
           <div class="card" style="padding:20px;text-align:center;">
             <p style="color:var(--green);font-weight:700;font-size:14px;">✓ Đã chia bảng</p>
-            <p style="color:var(--muted);font-size:13px;margin-top:6px;">Vào tab Lịch thi đấu để assign sân/giờ.</p>
+            <p style="color:var(--muted);font-size:13px;margin-top:6px;" id="bracket-done-info">Vào tab Lịch thi đấu để xếp sân và giờ.</p>
           </div>
         </div>
       </div>
@@ -679,7 +703,7 @@ var _fsdb = firebase.firestore();
       </div>
       <div id="knockout-btn-wrap" style="display:none;text-align:center;padding:20px;">
         <p style="color:var(--muted);font-size:13px;margin-bottom:12px;">Tất cả trận vòng bảng đã hoàn thành!</p>
-        <button class="btn btn-primary" onclick="generateKnockout()">Tạo vòng knockout (Bán kết / Chung kết)</button>
+        <button class="btn btn-primary" onclick="generateKnockout()">Tạo vòng loại trực tiếp</button>
       </div>
     </div>
 
@@ -1319,6 +1343,8 @@ var _bracketPreview = null;
 var _bracketEventId = null;
 var currentAutoPairPreviewPairs = null;
 var currentAutoPairPreviewEventId = null;
+var currentAutoPairPreviewSeed = null;
+var currentAutoPairPreviewMode = null;
 var _autoPairLastSavedInfo = null;
 
 function showLoading(v) {
@@ -1433,6 +1459,20 @@ function getTeamElo(regId) {
   return Math.round((elo1 + elo2) / 2);
 }
 
+function getTeamClubs(regId) {
+  var reg = registrations.find(function(r) { return r.id === regId; });
+  if (!reg) return [];
+  return [reg.player_1_id, reg.player_2_id].filter(Boolean).map(function(pid) {
+    var p = players.find(function(x) { return x.id === pid; });
+    return p && p.club ? p.club : '';
+  }).filter(Boolean);
+}
+
+function getConfirmedTeamsForDraw(evId) {
+  return registrations.filter(function(r) { return r.event_id === evId && r.status === 'confirmed'; })
+    .map(function(r) { return { id: r.id, elo: getTeamElo(r.id), clubs: getTeamClubs(r.id) }; });
+}
+
 function isDoublesEvent(eventId) {
   var ev = events.find(function(e) { return e.id === eventId; });
   if (!ev) return false;
@@ -1464,68 +1504,6 @@ function getEligiblePlayersForPairing(eventId) {
       amz_rating: parseFloat(p.amz_rating)
     };
   });
-}
-
-// Nhận diện Nam-Nam / Nam-Nữ / Nữ-Nữ theo dữ liệu gender đã khai — không suy đoán từ tên/hình.
-function getGenderPairType(genderA, genderB) {
-  var valid = ['male', 'female'];
-  if (valid.indexOf(genderA) === -1 || valid.indexOf(genderB) === -1) {
-    throw new Error('getGenderPairType: gender không hợp lệ (' + genderA + ', ' + genderB + ')');
-  }
-  if (genderA === 'male' && genderB === 'male') return 'MM';
-  if (genderA === 'female' && genderB === 'female') return 'FF';
-  return 'MF';
-}
-
-// Công thức pair_adjusted_score theo ADR-0007 mục 7 — thuần tính toán runtime, không ghi/sửa players.amz_rating.
-function calculatePairAdjustedScore(playerA, playerB) {
-  if (!playerA || !playerB) throw new Error('calculatePairAdjustedScore: thiếu player');
-  var ratingA = parseFloat(playerA.amz_rating);
-  var ratingB = parseFloat(playerB.amz_rating);
-  if (isNaN(ratingA) || isNaN(ratingB)) {
-    throw new Error('calculatePairAdjustedScore: thiếu amz_rating của player ' + (isNaN(ratingA) ? playerA.id : playerB.id));
-  }
-  if (!playerA.gender || !playerB.gender) {
-    throw new Error('calculatePairAdjustedScore: thiếu gender của player ' + (!playerA.gender ? playerA.id : playerB.id));
-  }
-  var pairType = getGenderPairType(playerA.gender, playerB.gender);
-  var genderAdjustment = pairType === 'MM' ? 0.3 : pairType === 'FF' ? -0.3 : 0;
-  var pairBaseScore = ratingA + ratingB;
-  return {
-    pair_base_score: pairBaseScore,
-    gender_adjustment: genderAdjustment,
-    pair_adjusted_score: pairBaseScore + genderAdjustment
-  };
-}
-
-// Random 32 VĐV cá nhân hợp lệ (output của getEligiblePlayersForPairing) thành 16 cặp — chỉ tính trong bộ nhớ, không ghi Firestore, không update registrations.
-function generateRandomPairs(eligibleRegs) {
-  if (!Array.isArray(eligibleRegs) || eligibleRegs.length !== 32) {
-    throw new Error('generateRandomPairs: cần đúng 32 VĐV hợp lệ, hiện có ' + (eligibleRegs ? eligibleRegs.length : 0));
-  }
-  // Fisher-Yates shuffle trên bản sao — không đổi mảng eligibleRegs gốc.
-  var shuffled = eligibleRegs.slice();
-  for (var i = shuffled.length - 1; i > 0; i--) {
-    var j = Math.floor(Math.random() * (i + 1));
-    var tmp = shuffled[i]; shuffled[i] = shuffled[j]; shuffled[j] = tmp;
-  }
-  var pairs = [];
-  for (var k = 0; k < shuffled.length; k += 2) {
-    var a = shuffled[k];
-    var b = shuffled[k + 1];
-    var score = calculatePairAdjustedScore(a.player, b.player);
-    pairs.push({
-      regA: a.registration,
-      regB: b.registration,
-      playerA: a.player,
-      playerB: b.player,
-      official_rating_snapshot_1: a.amz_rating,
-      official_rating_snapshot_2: b.amz_rating,
-      gender_adjustment: score.gender_adjustment,
-      pair_adjusted_score: score.pair_adjusted_score
-    });
-  }
-  return pairs;
 }
 
 function eventTypeName(type) {
@@ -2254,6 +2232,7 @@ function onBracketEventChange() {
   document.getElementById('btn-reset-bracket').style.display = hasGroups ? '' : 'none';
   document.getElementById('bracket-preview').style.display = 'none';
   _bracketPreview = null;
+  document.getElementById('btn-gen-bracket').textContent = 'Bốc thăm chia bảng';
   var confirmedRegs = registrations.filter(function(r) { return r.event_id === evId && r.status === 'confirmed'; });
   document.getElementById('bracket-team-count').textContent = confirmedRegs.length;
   var doublesEv = isDoublesEvent(evId);
@@ -2267,17 +2246,44 @@ function onBracketEventChange() {
   });
   document.getElementById('bracket-teams-table').innerHTML = html || '<tr><td colspan="3" style="text-align:center;padding:20px;color:var(--muted)">Chưa có đội nào xác nhận</td></tr>';
   var n = confirmedRegs.length;
-  var gc = n <= 4 ? 1 : n <= 8 ? 2 : n <= 12 ? 3 : 4;
-  var tpc = Math.ceil(n / gc);
-  var matchCount = gc * (tpc * (tpc - 1) / 2);
-  var hintHtml = '';
-  if (unpairedRegs.length > 0) {
-    hintHtml += '<strong style="color:var(--red)">⚠ Còn ' + unpairedRegs.length + ' VĐV đăng ký cá nhân chưa ghép cặp.</strong> Nội dung này là thi đấu đôi — cần ghép cặp xong trước khi chia bảng.<br><br>';
+  var gcSel = document.getElementById('bracket-group-count');
+  var suggested = suggestGroupCount(n);
+  var opts = '';
+  for (var c = 1; c <= MAX_GROUPS; c++) {
+    if (!validateGroupCount(n, c).ok) continue;
+    opts += '<option value="' + c + '"' + (c === suggested ? ' selected' : '') + '>' + c + ' bảng' + (c === suggested ? ' (gợi ý)' : '') + '</option>';
   }
-  hintHtml += '<strong>' + n + ' đội</strong> → gợi ý <strong>' + gc + ' bảng</strong> (≈' + tpc + ' đội/bảng)<br>';
-  hintHtml += 'Trận vòng bảng: ~' + matchCount + ' trận<br>';
+  gcSel.innerHTML = opts || '<option value="">Chưa đủ đội</option>';
+  document.getElementById('bracket-draw-options').style.display = hasGroups ? 'none' : '';
+  if (hasGroups) {
+    var ev = events.find(function(e) { return e.id === evId; });
+    var info = document.getElementById('bracket-done-info');
+    if (info) info.innerHTML = 'Vào tab Lịch thi đấu để xếp sân và giờ.' + (ev && ev.draw_seed ? '<br>Mã bốc thăm: <strong>' + esc(ev.draw_seed) + '</strong>' : '');
+  }
+  updateBracketHint(n, unpairedRegs.length);
+}
+
+function updateBracketHint(n, unpairedCount) {
+  var gc = parseInt(document.getElementById('bracket-group-count').value, 10) || suggestGroupCount(n);
+  var base = Math.floor(n / gc), extra = n % gc;
+  var matchCount = (gc - extra) * (base * (base - 1) / 2) + extra * ((base + 1) * base / 2);
+  var hintHtml = '';
+  if (unpairedCount > 0) {
+    hintHtml += '<strong style="color:var(--red)">⚠ Còn ' + unpairedCount + ' VĐV đăng ký cá nhân chưa ghép cặp.</strong> Nội dung này là thi đấu đôi — cần ghép cặp xong trước khi chia bảng.<br><br>';
+  }
+  hintHtml += '<strong>' + n + ' đội</strong> chia <strong>' + gc + ' bảng</strong> (' + base + (extra ? '–' + (base + 1) : '') + ' đội/bảng)<br>';
+  hintHtml += 'Trận vòng bảng: ' + matchCount + ' trận<br>';
   hintHtml += 'Ước tính: ~' + Math.ceil(matchCount * 30 / 60) + ' tiếng (30 phút/trận)';
   document.getElementById('bracket-hint').innerHTML = hintHtml;
+}
+
+function onBracketGroupCountChange() {
+  var evId = _bracketEventId;
+  if (!evId) return;
+  var confirmedRegs = registrations.filter(function(r) { return r.event_id === evId && r.status === 'confirmed'; });
+  var unpaired = isDoublesEvent(evId) ? confirmedRegs.filter(function(r) { return !r.player_2_id; }).length : 0;
+  updateBracketHint(confirmedRegs.length, unpaired);
+  if (_bracketPreview) { document.getElementById('bracket-preview').style.display = 'none'; _bracketPreview = null; }
 }
 
 // === AUTO PAIRING MVP — UI PREVIEW (ADR-0007 Commit 3, chỉ preview, không ghi Firestore) ===
@@ -2298,7 +2304,7 @@ function updateAutoPairStatus(evId) {
   if (repreviewNote) repreviewNote.style.display = 'none';
   if (saveBtn) {
     saveBtn.disabled = true;
-    saveBtn.title = 'Cần có bản xem trước hợp lệ (16 cặp) trước khi có thể lưu.';
+    saveBtn.title = 'Cần có bản xem trước hợp lệ trước khi có thể lưu.';
   }
   if (!evId) {
     if (statusBox) statusBox.innerHTML = 'Chọn nội dung thi đấu để xem trạng thái dữ liệu.';
@@ -2321,13 +2327,13 @@ function updateAutoPairStatus(evId) {
   if (_autoPairLastSavedInfo && _autoPairLastSavedInfo.eventId === evId) {
     html += '<div style="color:var(--green);font-weight:600;margin-bottom:6px;">✓ Đã lưu xong ' + _autoPairLastSavedInfo.pairCount + ' cặp gần nhất (batch ' + esc(_autoPairLastSavedInfo.batchId) + ').</div>';
   }
-  html += '<strong>' + eligible.length + ' / 32</strong> VĐV hợp lệ để ghép cặp.<br>';
+  html += '<strong>' + eligible.length + '</strong> VĐV hợp lệ để ghép cặp' + (eligible.length >= 2 ? ' (≈ ' + Math.floor(eligible.length / 2) + ' cặp' + (eligible.length % 2 ? ', 1 người chưa có cặp' : '') + ')' : '') + '.<br>';
   html += 'Chưa xác nhận (chưa confirmed): ' + missingConfirmed + '<br>';
   html += 'Chưa thanh toán: ' + missingPaid + '<br>';
   html += 'Thiếu điểm trình (amz_rating): ' + missingRating + '<br>';
   html += 'Thiếu giới tính: ' + missingGender;
   if (statusBox) statusBox.innerHTML = html;
-  if (btn) btn.disabled = eligible.length !== 32;
+  if (btn) btn.disabled = eligible.length < 2;
 }
 
 function previewAutoPairing() {
@@ -2339,16 +2345,28 @@ function previewAutoPairing() {
     if (!reconfirm) return;
   }
   var eligible = getEligiblePlayersForPairing(evId);
-  if (eligible.length !== 32) {
-    showToastError('Cần đúng 32 VĐV hợp lệ để xem trước ghép cặp (hiện có ' + eligible.length + ').');
+  if (eligible.length < 2) {
+    showToastError('Cần ít nhất 2 VĐV hợp lệ để ghép cặp (hiện có ' + eligible.length + ').');
     return;
   }
-  var pairs;
+  var ev = events.find(function(e) { return e.id === evId; }) || {};
+  var mode = document.getElementById('autopair-mode').value;
+  var seed = newDrawSeed();
+  var planned;
   try {
-    pairs = generateRandomPairs(eligible);
+    planned = planPairs(eligible, { mode: mode, seed: seed, eventType: ev.event_type });
   } catch (e) {
     showToastError('Lỗi ghép cặp: ' + e.message);
     return;
+  }
+  var pairs = planned.pairs;
+  if (!pairs.length) { showToastError('Không ghép được cặp nào (nội dung đôi nam nữ cần cả VĐV nam và nữ).'); return; }
+  var unpairedBox = document.getElementById('autopair-unpaired');
+  if (planned.unpaired.length) {
+    unpairedBox.style.display = '';
+    unpairedBox.innerHTML = '⚠ Chưa có cặp (' + planned.unpaired.length + '): ' + planned.unpaired.map(function(u) { return esc(u.player.full_name || u.player.name || '?'); }).join(', ') + '. Họ giữ nguyên đăng ký cá nhân, chờ đợt ghép sau hoặc theo quyết định của BTC.';
+  } else {
+    unpairedBox.style.display = 'none';
   }
   var html = '';
   pairs.forEach(function(p, i) {
@@ -2369,6 +2387,8 @@ function previewAutoPairing() {
   document.getElementById('autopair-preview').style.display = 'block';
   currentAutoPairPreviewPairs = pairs;
   currentAutoPairPreviewEventId = evId;
+  currentAutoPairPreviewSeed = seed;
+  currentAutoPairPreviewMode = mode;
   var previewBtn = document.getElementById('btn-autopair-preview');
   if (previewBtn) previewBtn.textContent = 'Bốc lại preview';
   var repreviewNote = document.getElementById('autopair-repreview-note');
@@ -2376,9 +2396,9 @@ function previewAutoPairing() {
   var saveBtn = document.getElementById('btn-autopair-save');
   if (saveBtn) {
     saveBtn.disabled = false;
-    saveBtn.title = 'Lưu đúng 16 cặp đang hiển thị ở trên vào Firestore.';
+    saveBtn.title = 'Lưu đúng ' + pairs.length + ' cặp đang hiển thị ở trên.';
   }
-  toast('✓ Đã tạo bản xem trước 16 cặp — chưa lưu vào hệ thống.');
+  toast('✓ Đã tạo bản xem trước ' + pairs.length + ' cặp (mã ' + seed + ') — chưa lưu vào hệ thống.');
 }
 
 // Lưu đúng bản preview đang hiển thị vào Firestore theo merge policy (ADR-0007 mục 9-10). KHÔNG random lại ở đây.
@@ -2395,8 +2415,8 @@ async function saveAutoPairingResults() {
     return;
   }
   var pairs = currentAutoPairPreviewPairs;
-  if (!Array.isArray(pairs) || pairs.length !== 16) {
-    showToastError('Bản xem trước không hợp lệ (không đúng 16 cặp). Vui lòng xem trước lại.');
+  if (!Array.isArray(pairs) || pairs.length < 1) {
+    showToastError('Bản xem trước không hợp lệ. Vui lòng xem trước lại.');
     return;
   }
 
@@ -2430,17 +2450,18 @@ async function saveAutoPairingResults() {
       return;
     }
   }
-  var eligibleNow = getEligiblePlayersForPairing(evId);
-  if (eligibleNow.length !== 32) {
-    showToastError('Số VĐV hợp lệ hiện không còn đúng 32 (hiện ' + eligibleNow.length + '). Vui lòng xem trước lại trước khi lưu.');
+  var eligibleNowIds = getEligiblePlayersForPairing(evId).map(function(e) { return e.registration.id; });
+  var stillEligible = uniqueRegIds.every(function(id) { return eligibleNowIds.indexOf(id) >= 0; });
+  if (!stillEligible) {
+    showToastError('Có VĐV trong bản xem trước không còn hợp lệ để ghép cặp. Vui lòng xem trước lại trước khi lưu.');
     return;
   }
 
-  var confirmMsg = 'Bạn sắp lưu 16 cặp đang hiển thị. Hệ thống sẽ cập nhật registration chính và đánh dấu registration còn lại là merged. Không thể hoàn tác tự động.\n\n' +
+  var confirmMsg = 'Bạn sắp lưu ' + pairs.length + ' cặp đang hiển thị. Hệ thống sẽ cập nhật registration chính và đánh dấu registration còn lại là merged. Không thể hoàn tác tự động.\n\n' +
     'Lưu ý trước khi xác nhận:\n' +
     '- Đây là thao tác ghi dữ liệu thật vào Firestore.\n' +
     '- Chỉ nên có 1 admin thao tác ghép cặp cho nội dung này tại một thời điểm.\n' +
-    '- Hệ thống sẽ lưu đúng 16 cặp đang hiển thị ở trên — không random lại khi bấm nút này.\n' +
+    '- Hệ thống sẽ lưu đúng ' + pairs.length + ' cặp đang hiển thị ở trên — không random lại khi bấm nút này.\n' +
     '- Registration còn lại (không phải cặp chính) sẽ chuyển sang status = merged, không bị xóa.\n' +
     '- Thao tác này không thể hoàn tác tự động.';
   if (!confirm(confirmMsg)) return;
@@ -2463,6 +2484,8 @@ async function saveAutoPairingResults() {
         paired_at: pairedAt,
         paired_by: pairedBy,
         pairing_batch_id: batchId,
+        pairing_seed: currentAutoPairPreviewSeed || null,
+        pairing_mode: currentAutoPairPreviewMode || 'random',
         official_rating_snapshot_1: p.official_rating_snapshot_1,
         official_rating_snapshot_2: p.official_rating_snapshot_2,
         gender_adjustment: p.gender_adjustment,
@@ -2494,64 +2517,94 @@ async function saveAutoPairingResults() {
 function generateBracketPreview() {
   var evId = _bracketEventId;
   if (!evId) return;
-  var confirmedRegs = registrations.filter(function(r) { return r.event_id === evId && r.status === 'confirmed'; });
-  confirmedRegs.sort(function(a, b) { return getTeamElo(b.id) - getTeamElo(a.id); });
-  var n = confirmedRegs.length;
-  var gc = n <= 4 ? 1 : n <= 8 ? 2 : n <= 12 ? 3 : 4;
-  var grps = [];
-  for (var i = 0; i < gc; i++) {
-    grps.push({ name: 'Bảng ' + String.fromCharCode(65 + i), order: i + 1, teams: [] });
-  }
-  confirmedRegs.forEach(function(r, i) { grps[i % gc].teams.push(r.id); });
-  _bracketPreview = { eventId: evId, groups: grps };
+  var teams = getConfirmedTeamsForDraw(evId);
+  var gc = parseInt(document.getElementById('bracket-group-count').value, 10) || suggestGroupCount(teams.length);
+  var seed = newDrawSeed();
+  var plan = planGroupDraw({ teams: teams, groupCount: gc, seed: seed, avoidSameClub: document.getElementById('bracket-avoid-club').checked });
+  if (!plan.ok) { showToastError(plan.reason); return; }
+  _bracketPreview = { eventId: evId, seed: plan.seed, groupCount: gc, groups: plan.groups };
   var html = '';
-  grps.forEach(function(g) {
+  plan.groups.forEach(function(g) {
     html += '<div class="bracket-group"><div class="bracket-group-title">' + esc(g.name) + '</div>';
-    g.teams.forEach(function(tid, si) {
-      html += '<div class="bracket-team"><span><span class="seed-badge">' + (si+1) + '</span>' + esc(getTeamName(tid)) + '</span><span class="elo-badge">' + getTeamElo(tid) + '</span></div>';
+    g.teamIds.forEach(function(tid, si) {
+      var clubs = getTeamClubs(tid);
+      html += '<div class="bracket-team"><span><span class="seed-badge" title="Nhóm hạt giống">' + g.pots[si] + '</span>' + esc(getTeamName(tid)) +
+        (clubs.length ? ' <span style="color:var(--muted);font-size:11px">· ' + esc(clubs.join(', ')) + '</span>' : '') +
+        '</span><span class="elo-badge">' + esc(getTeamElo(tid)) + '</span></div>';
     });
     html += '</div>';
   });
   document.getElementById('bracket-groups-preview').innerHTML = html;
+  document.getElementById('bracket-seed-info').innerHTML = 'Mã bốc thăm: <strong>' + esc(plan.seed) + '</strong> · số trong ô là nhóm hạt giống';
+  var warn = document.getElementById('bracket-club-warning');
+  if (plan.clubConflicts.length) {
+    warn.style.display = '';
+    warn.innerHTML = '⚠ Không tránh được hết đội cùng CLB: ' + plan.clubConflicts.map(function(c) { return esc(c.group) + ' có ' + c.count + ' đội "' + esc(c.club) + '"'; }).join('; ') + '. Có thể bấm bốc lại.';
+  } else {
+    warn.style.display = 'none';
+  }
+  document.getElementById('btn-gen-bracket').textContent = 'Bốc lại';
   document.getElementById('bracket-preview').style.display = 'block';
 }
 
 async function confirmBracket() {
-  if (!_bracketPreview) return;
+  var preview = _bracketPreview;
+  if (!preview) return;
+  var evId = preview.eventId;
+  if (groups.some(function(g) { return g.event_id === evId; })) {
+    showToastError('Nội dung này đã được chia bảng rồi. Muốn chia lại hãy bấm "Chia lại từ đầu".');
+    return;
+  }
+  var ev = events.find(function(e) { return e.id === evId; }) || {};
+  var nextRevision = (parseInt(ev.bracket_revision, 10) || 0) + 1;
+  var writes = [];
+  var newGroups = [], newMatches = [];
+  preview.groups.forEach(function(g) {
+    var gRef = _fsdb.collection('groups').doc();
+    var gData = { event_id: evId, name: g.name, group_order: g.order, team_ids: g.teamIds.slice(), seed_pot: g.pots.slice(), bracket_revision: nextRevision };
+    writes.push({ ref: gRef, data: gData });
+    newGroups.push(Object.assign({ id: gRef.id }, gData));
+    buildRoundRobin(g.teamIds).forEach(function(rr) {
+      var mRef = _fsdb.collection('matches').doc();
+      var mData = {
+        event_id: evId, group_id: gRef.id, round_type: 'group', round: rr.round, match_number: rr.match_number,
+        team_a_id: rr.a, team_b_id: rr.b, court_number: null, scheduled_time: null,
+        score_a: null, score_b: null, winner_id: null, status: 'scheduled', bracket_revision: nextRevision
+      };
+      writes.push({ ref: mRef, data: mData });
+      newMatches.push(Object.assign({ id: mRef.id }, mData));
+    });
+  });
+  var eventUpdate = {
+    draw_seed: preview.seed, draw_group_count: preview.groupCount, draw_algo_version: 1,
+    bracket_revision: nextRevision, knockout_generated: false, knockout_match_ids: [], final_match_id: null
+  };
+  if (writes.length + 1 > 499) {
+    showToastError('Quá nhiều trận (' + writes.length + ') để lưu một lần. Hãy tăng số bảng.');
+    return;
+  }
+  if (!confirm('Chốt ' + newGroups.length + ' bảng và tạo ' + newMatches.length + ' trận vòng bảng?\nMã bốc thăm: ' + preview.seed)) return;
+  var btn = document.getElementById('btn-confirm-bracket');
+  if (btn) btn.disabled = true;
   showLoading(true);
   try {
-    for (var gi = 0; gi < _bracketPreview.groups.length; gi++) {
-      var g = _bracketPreview.groups[gi];
-      var gRef = await _fsdb.collection('groups').add({
-        event_id: _bracketPreview.eventId,
-        name: g.name,
-        group_order: g.order
-      });
-      var gId = gRef.id;
-      groups.push({id: gId, event_id: _bracketPreview.eventId, name: g.name, group_order: g.order});
-      for (var i = 0; i < g.teams.length; i++) {
-        for (var j = i + 1; j < g.teams.length; j++) {
-          var mRef = await _fsdb.collection('matches').add({
-            event_id: _bracketPreview.eventId,
-            group_id: gId,
-            round_type: 'group',
-            team_a_id: g.teams[i],
-            team_b_id: g.teams[j],
-            court_number: null,
-            scheduled_time: null,
-            score_a: null,
-            score_b: null,
-            winner_id: null,
-            status: 'scheduled'
-          });
-          matches.push({id: mRef.id, event_id: _bracketPreview.eventId, group_id: gId, round_type: 'group', team_a_id: g.teams[i], team_b_id: g.teams[j], status: 'scheduled'});
-        }
-      }
-    }
+    var batch = _fsdb.batch();
+    writes.forEach(function(w) { batch.set(w.ref, w.data); });
+    batch.update(_fsdb.collection('events').doc(evId), eventUpdate);
+    await batch.commit();
+    groups = groups.concat(newGroups);
+    matches = matches.concat(newMatches);
+    Object.assign(ev, eventUpdate);
     _bracketPreview = null;
+    document.getElementById('btn-gen-bracket').textContent = 'Bốc thăm chia bảng';
     onBracketEventChange();
-    toast('✓ Đã tạo ' + matches.filter(function(m) { return m.event_id === _bracketEventId; }).length + ' trận đấu vòng bảng!');
-  } catch(e) { showToastError('Lỗi: ' + e.message); } finally { showLoading(false); }
+    toast('✓ Đã chốt ' + newGroups.length + ' bảng, ' + newMatches.length + ' trận vòng bảng (mã ' + preview.seed + ')');
+  } catch(e) {
+    showToastError('Lỗi khi lưu bảng đấu (chưa có gì được lưu): ' + e.message);
+  } finally {
+    showLoading(false);
+    if (btn) btn.disabled = false;
+  }
 }
 
 // Helper thuần — phân loại match của 1 event thành 3 nhóm loại trừ nhau trước khi cho phép reset bracket.
@@ -2615,17 +2668,27 @@ async function resetBracket() {
     );
     return;
   }
-  if (!confirm('Reset toàn bộ bảng đấu và lịch thi đấu của nội dung này?')) return;
+  if (!confirm('Chia lại từ đầu? Toàn bộ bảng đấu và lịch thi đấu (chưa có kết quả) của nội dung này sẽ bị xóa.')) return;
   showLoading(true);
   try {
     var toDelGr = groups.filter(function(g) { return g.event_id === evId; });
     var toDelMa = matches.filter(function(m) { return m.event_id === evId; });
-    for (var i = 0; i < toDelGr.length; i++) await _fsdb.collection('groups').doc(toDelGr[i].id).delete();
-    for (var j = 0; j < toDelMa.length; j++) await _fsdb.collection('matches').doc(toDelMa[j].id).delete();
+    var refs = toDelGr.map(function(g) { return _fsdb.collection('groups').doc(g.id); })
+      .concat(toDelMa.map(function(m) { return _fsdb.collection('matches').doc(m.id); }));
+    for (var i = 0; i < refs.length; i += 450) {
+      var batch = _fsdb.batch();
+      refs.slice(i, i + 450).forEach(function(r) { batch.delete(r); });
+      if (i + 450 >= refs.length) {
+        batch.update(_fsdb.collection('events').doc(evId), { knockout_generated: false, knockout_match_ids: [], final_match_id: null });
+      }
+      await batch.commit();
+    }
+    var evLocal = events.find(function(e) { return e.id === evId; });
+    if (evLocal) Object.assign(evLocal, { knockout_generated: false, knockout_match_ids: [], final_match_id: null });
     groups = groups.filter(function(g) { return g.event_id !== evId; });
     matches = matches.filter(function(m) { return m.event_id !== evId; });
     onBracketEventChange();
-    toast('Đã reset bảng đấu');
+    toast('Đã xóa bảng đấu — có thể bốc thăm lại');
   } catch(e) { showToastError('Lỗi: ' + e.message); } finally { showLoading(false); }
 }
 
@@ -2764,7 +2827,8 @@ function renderScores() {
   var allGroupDone = matches.filter(function(m) { return m.event_id === evId && m.round_type === 'group'; }).every(function(m) { return m.status === 'completed'; });
   var hasKnockout = matches.some(function(m) { return m.event_id === evId && m.round_type !== 'group'; });
   var knockBtn = document.getElementById('knockout-btn-wrap');
-  if (knockBtn) knockBtn.style.display = (allGroupDone && !hasKnockout && evMatches.some(function(m) { return m.round_type === 'group'; })) ? 'block' : 'none';
+  var hasGroupMatches = matches.some(function(m) { return m.event_id === evId && m.round_type === 'group'; });
+  if (knockBtn) knockBtn.style.display = (allGroupDone && !hasKnockout && hasGroupMatches) ? 'block' : 'none';
   if (!evMatches.length) {
     document.getElementById('scores-container').innerHTML = '<div class="empty-state"><p>Không có trận nào</p></div>';
     return;
@@ -2776,7 +2840,7 @@ function renderScores() {
     var schedInfo = '';
     if (m.court_number) schedInfo += 'Sân ' + m.court_number;
     if (m.scheduled_time) schedInfo += (schedInfo ? ' — ' : '') + m.scheduled_time.substring(11,16);
-    var roundLabel = m.round_type === 'group' ? '' : ' [' + m.round_type + ']';
+    var roundLabel = m.round_type === 'group' ? '' : ' <span class="badge badge-blue">' + esc(roundLabelVi(m.round_type)) + '</span>';
     if (m.status === 'completed') {
       var winA = m.winner_id === m.team_a_id;
       html += '<div class="score-row">' +
@@ -2789,10 +2853,17 @@ function renderScores() {
         '</div>' +
         '<span class="badge badge-green">✓ Xong</span>' +
       '</div>';
+    } else if (!m.team_a_id || !m.team_b_id) {
+      html += '<div class="score-row">' +
+        '<div class="score-teams">' + esc(m.team_a_id ? teamA : 'Chờ đội thắng') + ' vs ' + esc(m.team_b_id ? teamB : 'Chờ đội thắng') + roundLabel +
+          '<div class="score-meta">Trận này mở khi đã có đủ 2 đội từ vòng trước</div>' +
+        '</div>' +
+        '<span class="badge badge-muted">Chờ đội</span>' +
+      '</div>';
     } else {
       html += '<div class="score-row">' +
         '<div class="score-teams">' + esc(teamA) + ' vs ' + esc(teamB) + roundLabel +
-          '<div class="score-meta">' + (schedInfo || 'Chưa assign lịch') + '</div>' +
+          '<div class="score-meta">' + (schedInfo || 'Chưa xếp sân/giờ') + '</div>' +
         '</div>' +
         '<div class="score-inputs">' +
           '<input class="score-input" type="number" id="sa-' + m.id + '" min="0" max="15" placeholder="0">' +
@@ -2888,7 +2959,11 @@ async function submitScore(matchId) {
         localPlayer.elo_last_match_id = u.eloLastMatchId;
       }
     });
-    renderScores(); renderEloTable(); toast('Đã lưu tỷ số!');
+    if (result.advanced) {
+      var nextLocal = matches.find(function(x) { return x.id === result.advanced.nextMatchId; });
+      if (nextLocal) nextLocal[result.advanced.field] = result.advanced.value;
+    }
+    renderScores(); renderEloTable(); toast(result.advanced ? 'Đã lưu tỷ số — đội thắng đã vào vòng sau!' : 'Đã lưu tỷ số!');
   } catch(e) {
     if (e && e.scoreTransactionReason) {
       alert(SCORE_TRANSACTION_MESSAGES[e.scoreTransactionReason] || SCORE_TRANSACTION_MESSAGES.transaction_failed);
@@ -3187,6 +3262,14 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
       playersById[pid] = playerSnap.data();
     }
 
+    // Knockout: the next match is read here too, so every get() still happens before the first write.
+    var nextMatchRef = null, nextMatchData = null;
+    if (typeof matchData.next_match_id === 'string' && matchData.next_match_id) {
+      nextMatchRef = _fsdb.collection('matches').doc(matchData.next_match_id);
+      var nextSnap = await transaction.get(nextMatchRef);
+      nextMatchData = nextSnap.exists ? nextSnap.data() : null;
+    }
+
     // --- Toàn bộ get() đã xong. Từ đây chỉ tính toán thuần (không get() thêm) rồi queue write. ---
     var plan = planScoreAndEloTransaction(matchData, regAData, regBData, playersById, scoreA, scoreB);
     if (!plan.ok) throw createScoreTransactionError(plan.reason);
@@ -3233,6 +3316,18 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
     // --- Write phase: match -> players -> revision (append-only, chỉ set(), không merge/update/delete). ---
     transaction.update(matchRef, matchWriteData);
 
+    // Advance the winner only into a next match that has not been played yet.
+    var advancement = getKnockoutAdvancement(matchData, plan.winnerId);
+    var advanced = null;
+    if (advancement && nextMatchData && nextMatchData.status === 'scheduled' &&
+        nextMatchData.score_a === null && nextMatchData.score_b === null && nextMatchData.winner_id === null &&
+        (!nextMatchData[advancement.field] || nextMatchData[advancement.field] === advancement.value)) {
+      var nextUpdate = {};
+      nextUpdate[advancement.field] = advancement.value;
+      transaction.update(nextMatchRef, nextUpdate);
+      advanced = advancement;
+    }
+
     enriched.playerUpdates.forEach(function(u) {
       transaction.update(_fsdb.collection('players').doc(u.playerId), {
         elo_score: u.eloScore,
@@ -3262,7 +3357,8 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
       resultRevision: revisionState.nextRevision,
       revisionDocId: revisionState.revisionDocId,
       eloPlayerUpdates: enriched.eloPlayerUpdates,
-      playerUpdates: enriched.playerUpdates
+      playerUpdates: enriched.playerUpdates,
+      advanced: advanced
     };
   }).catch(function(e) {
     if (e && e.scoreTransactionReason) throw e;
@@ -4199,59 +4295,73 @@ function buildScoreResultRevisionData(params) {
   return { ok: true, reason: 'ok', revisionData: revisionData };
 }
 
+var ROUND_LABELS = { quarterfinal: 'Tứ kết', semifinal: 'Bán kết', final: 'Chung kết' };
+function roundLabelVi(roundType) {
+  if (ROUND_LABELS[roundType]) return ROUND_LABELS[roundType];
+  var m = /^round_of_(\d+)$/.exec(roundType || '');
+  return m ? 'Vòng ' + m[1] + ' đội' : '';
+}
+
+function getEventStandingsByGroup(evId) {
+  var evGroups = groups.filter(function(g) { return g.event_id === evId; }).sort(function(a, b) { return a.group_order - b.group_order; });
+  return evGroups.map(function(g) {
+    var gMatches = matches.filter(function(m) { return m.group_id === g.id; });
+    var ids = Array.isArray(g.team_ids) && g.team_ids.length ? g.team_ids : null;
+    var gRegs = registrations.filter(function(r) {
+      if (ids) return ids.indexOf(r.id) >= 0;
+      return r.event_id === evId && gMatches.some(function(m) { return m.team_a_id === r.id || m.team_b_id === r.id; });
+    });
+    return calcGroupStandings(gRegs, gMatches).map(function(s) { return s.regId; });
+  });
+}
+
 async function generateKnockout() {
   var evId = document.getElementById('scores-event').value;
   if (!evId) return;
-  var evGroups = groups.filter(function(g) { return g.event_id === evId; }).sort(function(a,b) { return a.group_order - b.group_order; });
-  var advancers = [];
-  evGroups.forEach(function(g) {
-    var gMatches = matches.filter(function(m) { return m.group_id === g.id; });
-    var gRegs = registrations.filter(function(r) {
-      return r.event_id === evId && gMatches.some(function(m) { return m.team_a_id === r.id || m.team_b_id === r.id; });
-    });
-    var standings = calcGroupStandings(gRegs, gMatches);
-    advancers.push(standings.slice(0, 2).map(function(s) { return s.regId; }));
+  var ev = events.find(function(e) { return e.id === evId; }) || {};
+  if (ev.knockout_generated || matches.some(function(m) { return m.event_id === evId && m.round_type !== 'group'; })) {
+    showToastError('Vòng loại trực tiếp của nội dung này đã được tạo rồi.');
+    return;
+  }
+  var plan = planKnockout({ standingsByGroup: getEventStandingsByGroup(evId), advancePerGroup: 2 });
+  if (!plan.ok) { showToastError(plan.reason); return; }
+  var revision = parseInt(ev.bracket_revision, 10) || 1;
+  var refs = {};
+  plan.matches.forEach(function(pm) { refs[pm.key] = _fsdb.collection('matches').doc(); });
+  var finalKey = plan.matches.filter(function(pm) { return pm.round_type === 'final'; })[0].key;
+  var newMatches = plan.matches.map(function(pm) {
+    return {
+      id: refs[pm.key].id,
+      data: {
+        event_id: evId, group_id: null, round_type: pm.round_type, round_index: pm.round_index, bracket_pos: pm.bracket_pos,
+        team_a_id: pm.team_a_id, team_b_id: pm.team_b_id,
+        next_match_id: pm.next_key ? refs[pm.next_key].id : null, next_slot: pm.next_slot || null,
+        court_number: null, scheduled_time: null, score_a: null, score_b: null, winner_id: null,
+        status: 'scheduled', bracket_revision: revision
+      }
+    };
   });
+  var qualifierNames = plan.qualifiers.map(function(id, i) { return (i + 1) + '. ' + getTeamName(id); }).join('\n');
+  if (!confirm('Tạo vòng loại trực tiếp với ' + plan.qualifiers.length + ' đội đi tiếp (' + newMatches.length + ' trận' +
+      (plan.byes ? ', ' + plan.byes + ' đội được miễn đấu vòng đầu' : '') + '):\n\n' + qualifierNames)) return;
+  var eventUpdate = {
+    knockout_generated: true,
+    knockout_match_ids: newMatches.map(function(m) { return m.id; }),
+    final_match_id: refs[finalKey].id
+  };
   showLoading(true);
   try {
-    if (evGroups.length === 1) {
-      var sf1 = await _fsdb.collection('matches').add({event_id: evId, group_id: null, round_type: 'semifinal', team_a_id: advancers[0][0], team_b_id: advancers[0][3] || null, status: 'scheduled', court_number: null, scheduled_time: null, score_a: null, score_b: null, winner_id: null});
-      var sf2 = await _fsdb.collection('matches').add({event_id: evId, group_id: null, round_type: 'semifinal', team_a_id: advancers[0][1], team_b_id: advancers[0][2] || null, status: 'scheduled', court_number: null, scheduled_time: null, score_a: null, score_b: null, winner_id: null});
-      matches.push({id: sf1.id, event_id: evId, round_type: 'semifinal', team_a_id: advancers[0][0], team_b_id: advancers[0][3] || null, status: 'scheduled'});
-      matches.push({id: sf2.id, event_id: evId, round_type: 'semifinal', team_a_id: advancers[0][1], team_b_id: advancers[0][2] || null, status: 'scheduled'});
-    } else {
-      var all = [];
-      advancers.forEach(function(a, i) { a.forEach(function(tid, j) { all.push({tid: tid, rank: j, group: i}); }); });
-      var sf1r = await _fsdb.collection('matches').add({event_id: evId, group_id: null, round_type: 'semifinal', team_a_id: all[0] ? all[0].tid : null, team_b_id: all[3] ? all[3].tid : null, status: 'scheduled', court_number: null, scheduled_time: null, score_a: null, score_b: null, winner_id: null});
-      var sf2r = await _fsdb.collection('matches').add({event_id: evId, group_id: null, round_type: 'semifinal', team_a_id: all[2] ? all[2].tid : null, team_b_id: all[1] ? all[1].tid : null, status: 'scheduled', court_number: null, scheduled_time: null, score_a: null, score_b: null, winner_id: null});
-      var finR = await _fsdb.collection('matches').add({event_id: evId, group_id: null, round_type: 'final', team_a_id: null, team_b_id: null, status: 'scheduled', court_number: null, scheduled_time: null, score_a: null, score_b: null, winner_id: null});
-      matches.push({id: sf1r.id, event_id: evId, round_type: 'semifinal', status: 'scheduled'});
-      matches.push({id: sf2r.id, event_id: evId, round_type: 'semifinal', status: 'scheduled'});
-      matches.push({id: finR.id, event_id: evId, round_type: 'final', status: 'scheduled'});
-    }
-    renderScores(); toast('Đã tạo vòng knockout!');
-  } catch(e) { showToastError('Lỗi: ' + e.message); } finally { showLoading(false); }
-}
-
-function calcGroupStandings(regs, gMatches) {
-  var map = {};
-  regs.forEach(function(r) { map[r.id] = {regId: r.id, wins: 0, losses: 0, ptsFor: 0, ptsAgainst: 0}; });
-  gMatches.filter(function(m) { return m.status === 'completed'; }).forEach(function(m) {
-    if (map[m.team_a_id]) {
-      map[m.team_a_id].ptsFor += m.score_a || 0;
-      map[m.team_a_id].ptsAgainst += m.score_b || 0;
-      if (m.winner_id === m.team_a_id) map[m.team_a_id].wins++; else map[m.team_a_id].losses++;
-    }
-    if (map[m.team_b_id]) {
-      map[m.team_b_id].ptsFor += m.score_b || 0;
-      map[m.team_b_id].ptsAgainst += m.score_a || 0;
-      if (m.winner_id === m.team_b_id) map[m.team_b_id].wins++; else map[m.team_b_id].losses++;
-    }
-  });
-  return Object.values(map).sort(function(a, b) {
-    if (b.wins !== a.wins) return b.wins - a.wins;
-    return (b.ptsFor - b.ptsAgainst) - (a.ptsFor - a.ptsAgainst);
-  });
+    var batch = _fsdb.batch();
+    plan.matches.forEach(function(pm, i) { batch.set(refs[pm.key], newMatches[i].data); });
+    batch.update(_fsdb.collection('events').doc(evId), eventUpdate);
+    await batch.commit();
+    newMatches.forEach(function(m) { matches.push(Object.assign({ id: m.id }, m.data)); });
+    Object.assign(ev, eventUpdate);
+    renderScores();
+    toast('Đã tạo vòng loại trực tiếp: ' + newMatches.length + ' trận');
+  } catch(e) {
+    showToastError('Lỗi khi tạo vòng loại trực tiếp (chưa có gì được lưu): ' + e.message);
+  } finally { showLoading(false); }
 }
 
 // === STANDINGS ===
@@ -4432,6 +4542,365 @@ function removePendingVideos(videos) {
   var kept = [], removed = 0;
   (videos || []).forEach(function(v) { if (v && v.status === 'pending') removed++; else kept.push(v); });
   return { kept: kept, removed: removed };
+}
+// ---- Tournament draw helpers (seeded, reproducible) ----
+// A draw code (seed) makes every random step reproducible: same inputs + same code => same result.
+function hashSeed(str) {
+  var h = 2166136261 >>> 0;
+  var s = String(str == null ? '' : str);
+  for (var i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+function mulberry32(a) {
+  a = a >>> 0;
+  return function() {
+    a = (a + 0x6D2B79F5) >>> 0;
+    var t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function seededShuffle(arr, rng) {
+  var a = (arr || []).slice();
+  for (var i = a.length - 1; i > 0; i--) {
+    var j = Math.floor(rng() * (i + 1));
+    var t = a[i]; a[i] = a[j]; a[j] = t;
+  }
+  return a;
+}
+function newDrawSeed() {
+  var alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  var bytes = new Uint8Array(8);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(bytes);
+  else for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  var out = '';
+  for (var k = 0; k < bytes.length; k++) out += alphabet[bytes[k] % alphabet.length];
+  return out.slice(0, 4) + '-' + out.slice(4);
+}
+
+var MAX_GROUPS = 8;
+function groupLabel(index) { return 'Bảng ' + String.fromCharCode(65 + index); }
+function suggestGroupCount(n) {
+  if (n <= 4) return 1;
+  if (n <= 8) return 2;
+  if (n <= 12) return 3;
+  if (n <= 16) return 4;
+  return Math.min(MAX_GROUPS, Math.ceil(n / 4));
+}
+function validateGroupCount(n, gc) {
+  if (!(gc >= 1) || Math.floor(gc) !== gc) return { ok: false, reason: 'Số bảng không hợp lệ.' };
+  if (gc > MAX_GROUPS) return { ok: false, reason: 'Tối đa ' + MAX_GROUPS + ' bảng.' };
+  if (n < 2) return { ok: false, reason: 'Cần ít nhất 2 đội.' };
+  if (Math.floor(n / gc) < 2) return { ok: false, reason: 'Mỗi bảng cần ít nhất 2 đội (' + n + ' đội không đủ cho ' + gc + ' bảng).' };
+  return { ok: true, reason: 'ok' };
+}
+function normalizeClub(c) { return String(c == null ? '' : c).trim().toLowerCase(); }
+
+// teams: [{id, elo, clubs:[string]}]. Seeds are split into pots of `groupCount` teams by Elo;
+// pot 1 goes A, B, C… in order, later pots are drawn with the seed and placed to avoid two
+// teams of the same club in one group when avoidSameClub is on (best of several seeded tries).
+function planGroupDraw(opts) {
+  var teams = (opts && opts.teams) || [];
+  var gc = opts.groupCount;
+  var check = validateGroupCount(teams.length, gc);
+  if (!check.ok) return { ok: false, reason: check.reason };
+  var rng = mulberry32(hashSeed(opts.seed));
+  var avoid = !!opts.avoidSameClub;
+  var sorted = teams.slice().sort(function(a, b) {
+    var d = (Number(b.elo) || 0) - (Number(a.elo) || 0);
+    return d !== 0 ? d : String(a.id).localeCompare(String(b.id));
+  });
+  var groups = [];
+  for (var g = 0; g < gc; g++) groups.push({ name: groupLabel(g), order: g + 1, teamIds: [], pots: [], clubs: {} });
+  var clubsOf = {};
+  teams.forEach(function(t) {
+    clubsOf[t.id] = (t.clubs || []).map(normalizeClub).filter(Boolean);
+  });
+  function clashes(group, teamId) {
+    return clubsOf[teamId].filter(function(c) { return group.clubs[c]; });
+  }
+  function place(group, teamId, pot) {
+    group.teamIds.push(teamId);
+    group.pots.push(pot);
+    clubsOf[teamId].forEach(function(c) { group.clubs[c] = (group.clubs[c] || 0) + 1; });
+  }
+  for (var p = 0; p * gc < sorted.length; p++) {
+    var pot = sorted.slice(p * gc, (p + 1) * gc).map(function(t) { return t.id; });
+    if (p === 0) { pot.forEach(function(id, i) { place(groups[i], id, 1); }); continue; }
+    var best = null;
+    var tries = avoid ? 40 : 1;
+    for (var attempt = 0; attempt < tries; attempt++) {
+      var drawn = seededShuffle(pot, rng);
+      var order = seededShuffle(groups.map(function(_, i) { return i; }), rng);
+      var used = {}, assign = [], conflicts = 0;
+      drawn.forEach(function(id) {
+        var pick = -1;
+        for (var k = 0; k < order.length; k++) {
+          var gi = order[k];
+          if (used[gi]) continue;
+          if (!avoid || clashes(groups[gi], id).length === 0) { pick = gi; break; }
+        }
+        if (pick === -1) {
+          for (var k2 = 0; k2 < order.length; k2++) { if (!used[order[k2]]) { pick = order[k2]; break; } }
+          if (clashes(groups[pick], id).length) conflicts++;
+        }
+        used[pick] = true;
+        assign.push([pick, id]);
+      });
+      if (!best || conflicts < best.conflicts) best = { conflicts: conflicts, assign: assign };
+      if (conflicts === 0) break;
+    }
+    best.assign.forEach(function(pair) { place(groups[pair[0]], pair[1], p + 1); });
+  }
+  var clubConflicts = [];
+  groups.forEach(function(gr) {
+    Object.keys(gr.clubs).forEach(function(c) {
+      if (gr.clubs[c] > 1) clubConflicts.push({ group: gr.name, club: c, count: gr.clubs[c] });
+    });
+  });
+  return {
+    ok: true,
+    seed: String(opts.seed),
+    groupCount: gc,
+    groups: groups.map(function(gr) { return { name: gr.name, order: gr.order, teamIds: gr.teamIds, pots: gr.pots }; }),
+    clubConflicts: clubConflicts
+  };
+}
+
+// Round-robin (circle method). Returns [{round, match_number, a, b}] with byes removed.
+function buildRoundRobin(teamIds) {
+  var ids = (teamIds || []).slice();
+  if (ids.length < 2) return [];
+  if (ids.length % 2 === 1) ids.push(null);
+  var n = ids.length, out = [], num = 0;
+  var arr = ids.slice();
+  for (var r = 0; r < n - 1; r++) {
+    for (var i = 0; i < n / 2; i++) {
+      var a = arr[i], b = arr[n - 1 - i];
+      if (a !== null && b !== null) out.push({ round: r + 1, match_number: ++num, a: a, b: b });
+    }
+    arr = [arr[0]].concat([arr[n - 1]], arr.slice(1, n - 1));
+  }
+  return out;
+}
+
+function knockoutRoundType(teamsInRound) {
+  if (teamsInRound <= 2) return 'final';
+  if (teamsInRound === 4) return 'semifinal';
+  if (teamsInRound === 8) return 'quarterfinal';
+  return 'round_of_' + teamsInRound;
+}
+function standardBracketOrder(size) {
+  var pos = [1, 2];
+  while (pos.length < size) {
+    var len = pos.length * 2, next = [];
+    pos.forEach(function(s) { next.push(s, len + 1 - s); });
+    pos = next;
+  }
+  return pos;
+}
+
+// standingsByGroup: [[regId rank1, rank2, …] per group in group order].
+// 1 group: top 4 (or fewer) qualify. Several groups: top `advancePerGroup` (default 2) each.
+// Bracket size is the next power of two; missing seats are byes for the top seeds (the seed goes
+// straight into its next-round slot, no match is created). First-round same-group pairings are
+// swapped away. Every match carries next_key/next_slot so the winner can be advanced.
+function planKnockout(opts) {
+  var sbg = (opts && opts.standingsByGroup) || [];
+  var per = opts.advancePerGroup || 2;
+  var seeds = [];
+  if (sbg.length === 1) {
+    sbg[0].slice(0, 4).forEach(function(id, r) { seeds.push({ id: id, group: 0, rank: r + 1 }); });
+  } else {
+    for (var r = 0; r < per; r++) {
+      sbg.forEach(function(list, g) { if (list[r]) seeds.push({ id: list[r], group: g, rank: r + 1 }); });
+    }
+  }
+  if (seeds.length < 2) return { ok: false, reason: 'Cần ít nhất 2 đội đi tiếp để tạo vòng loại trực tiếp.' };
+  var size = 2;
+  while (size < seeds.length) size *= 2;
+  var order = standardBracketOrder(size);
+  var slots = order.map(function(s) { return s <= seeds.length ? seeds[s - 1] : null; });
+  // Avoid same-group pairs in the first round by swapping lower-ranked teams between pairs.
+  for (var m = 0; m < size / 2; m++) {
+    var x = slots[2 * m], y = slots[2 * m + 1];
+    if (!x || !y || x.group !== y.group || sbg.length === 1) continue;
+    for (var m2 = 0; m2 < size / 2; m2++) {
+      if (m2 === m) continue;
+      var x2 = slots[2 * m2], y2 = slots[2 * m2 + 1];
+      if (!x2 || !y2) continue;
+      if (y2.group !== x.group && y.group !== x2.group) {
+        slots[2 * m + 1] = y2; slots[2 * m2 + 1] = y; break;
+      }
+    }
+  }
+  var matches = [];
+  var rounds = Math.log(size) / Math.log(2);
+  var carry = slots.map(function(s) { return s ? { team: s.id } : null; });
+  for (var ri = 0; ri < rounds; ri++) {
+    var teamsInRound = size / Math.pow(2, ri);
+    var nextCarry = [];
+    for (var k = 0; k < teamsInRound / 2; k++) {
+      var A = carry[2 * k], B = carry[2 * k + 1];
+      var key = 'r' + (ri + 1) + 'm' + (k + 1);
+      var nextKey = ri + 1 < rounds ? 'r' + (ri + 2) + 'm' + (Math.floor(k / 2) + 1) : null;
+      var nextSlot = k % 2 === 0 ? 'a' : 'b';
+      if (ri === 0 && (!A || !B)) {
+        nextCarry.push(A || B); // bye: the present team advances without a match
+        continue;
+      }
+      matches.push({
+        key: key,
+        round_type: knockoutRoundType(teamsInRound),
+        round_index: ri + 1,
+        bracket_pos: k + 1,
+        team_a_id: A && A.team ? A.team : null,
+        team_b_id: B && B.team ? B.team : null,
+        next_key: nextKey,
+        next_slot: nextKey ? nextSlot : null
+      });
+      nextCarry.push({ team: null, match: key });
+    }
+    carry = nextCarry;
+  }
+  var byes = size - seeds.length;
+  return { ok: true, bracketSize: size, qualifiers: seeds.map(function(s) { return s.id; }), byes: byes, matches: matches };
+}
+
+// Which slot of which next match the winner of `match` goes into (null when there is none).
+function getKnockoutAdvancement(match, winnerId) {
+  if (!match || !match.next_match_id || !winnerId) return null;
+  return { nextMatchId: match.next_match_id, field: match.next_slot === 'b' ? 'team_b_id' : 'team_a_id', value: winnerId };
+}
+
+// Group standings: wins, then head-to-head (two-way tie), point difference, points scored, id.
+function calcGroupStandings(regs, gMatches) {
+  var map = {};
+  (regs || []).forEach(function(r) { map[r.id] = { regId: r.id, wins: 0, losses: 0, ptsFor: 0, ptsAgainst: 0 }; });
+  var done = (gMatches || []).filter(function(m) { return m.status === 'completed'; });
+  done.forEach(function(m) {
+    if (map[m.team_a_id]) {
+      map[m.team_a_id].ptsFor += m.score_a || 0;
+      map[m.team_a_id].ptsAgainst += m.score_b || 0;
+      if (m.winner_id === m.team_a_id) map[m.team_a_id].wins++; else map[m.team_a_id].losses++;
+    }
+    if (map[m.team_b_id]) {
+      map[m.team_b_id].ptsFor += m.score_b || 0;
+      map[m.team_b_id].ptsAgainst += m.score_a || 0;
+      if (m.winner_id === m.team_b_id) map[m.team_b_id].wins++; else map[m.team_b_id].losses++;
+    }
+  });
+  var rows = Object.keys(map).map(function(k) { return map[k]; });
+  var tiedCount = {};
+  rows.forEach(function(r) { tiedCount[r.wins] = (tiedCount[r.wins] || 0) + 1; });
+  function headToHead(a, b) {
+    var m = done.filter(function(x) {
+      return (x.team_a_id === a.regId && x.team_b_id === b.regId) || (x.team_a_id === b.regId && x.team_b_id === a.regId);
+    })[0];
+    if (!m) return 0;
+    return m.winner_id === a.regId ? -1 : m.winner_id === b.regId ? 1 : 0;
+  }
+  return rows.sort(function(a, b) {
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    if (tiedCount[a.wins] === 2) { var h = headToHead(a, b); if (h !== 0) return h; }
+    var d = (b.ptsFor - b.ptsAgainst) - (a.ptsFor - a.ptsAgainst);
+    if (d !== 0) return d;
+    if (b.ptsFor !== a.ptsFor) return b.ptsFor - a.ptsFor;
+    return String(a.regId).localeCompare(String(b.regId));
+  });
+}
+
+// ---- Auto pairing (ADR-0007, amended: any player count) ----
+// Nhận diện Nam-Nam / Nam-Nữ / Nữ-Nữ theo dữ liệu gender đã khai — không suy đoán từ tên/hình.
+function getGenderPairType(genderA, genderB) {
+  var valid = ['male', 'female'];
+  if (valid.indexOf(genderA) === -1 || valid.indexOf(genderB) === -1) {
+    throw new Error('getGenderPairType: gender không hợp lệ (' + genderA + ', ' + genderB + ')');
+  }
+  if (genderA === 'male' && genderB === 'male') return 'MM';
+  if (genderA === 'female' && genderB === 'female') return 'FF';
+  return 'MF';
+}
+// Công thức pair_adjusted_score theo ADR-0007 mục 7 — thuần tính toán runtime, không ghi/sửa players.amz_rating.
+function calculatePairAdjustedScore(playerA, playerB) {
+  if (!playerA || !playerB) throw new Error('calculatePairAdjustedScore: thiếu player');
+  var ratingA = parseFloat(playerA.amz_rating);
+  var ratingB = parseFloat(playerB.amz_rating);
+  if (isNaN(ratingA) || isNaN(ratingB)) {
+    throw new Error('calculatePairAdjustedScore: thiếu amz_rating của player ' + (isNaN(ratingA) ? playerA.id : playerB.id));
+  }
+  if (!playerA.gender || !playerB.gender) {
+    throw new Error('calculatePairAdjustedScore: thiếu gender của player ' + (!playerA.gender ? playerA.id : playerB.id));
+  }
+  var pairType = getGenderPairType(playerA.gender, playerB.gender);
+  var genderAdjustment = pairType === 'MM' ? 0.3 : pairType === 'FF' ? -0.3 : 0;
+  var pairBaseScore = Math.round((ratingA + ratingB) * 100) / 100;
+  return {
+    pair_base_score: pairBaseScore,
+    gender_adjustment: genderAdjustment,
+    pair_adjusted_score: Math.round((pairBaseScore + genderAdjustment) * 100) / 100
+  };
+}
+// eligible: [{registration, player, player_id, gender, amz_rating}] (from getEligiblePlayersForPairing).
+// mode 'random' shuffles with the seed; 'balanced' pairs the strongest with the weakest.
+// Mixed events always pair one man with one woman. With an odd count one player is left
+// unpaired, chosen with the seed. Returns {pairs, unpaired} — nothing is written.
+function planPairs(eligible, opts) {
+  opts = opts || {};
+  var rng = mulberry32(hashSeed(opts.seed));
+  var mode = opts.mode === 'balanced' ? 'balanced' : 'random';
+  var list = (eligible || []).slice();
+  function byRatingDesc(a, b) {
+    var d = b.amz_rating - a.amz_rating;
+    return d !== 0 ? d : String(a.player_id).localeCompare(String(b.player_id));
+  }
+  function makePair(a, b) {
+    var score = calculatePairAdjustedScore(a.player, b.player);
+    return {
+      regA: a.registration, regB: b.registration, playerA: a.player, playerB: b.player,
+      official_rating_snapshot_1: a.amz_rating, official_rating_snapshot_2: b.amz_rating,
+      gender_adjustment: score.gender_adjustment, pair_adjusted_score: score.pair_adjusted_score
+    };
+  }
+  var pairs = [], unpaired = [];
+  if (opts.eventType === 'mixed') {
+    var men = list.filter(function(e) { return e.gender === 'male'; });
+    var women = list.filter(function(e) { return e.gender === 'female'; });
+    if (mode === 'balanced') {
+      men = seededShuffle(men, rng).sort(byRatingDesc);
+      women = seededShuffle(women, rng).sort(byRatingDesc).reverse();
+    } else {
+      men = seededShuffle(men, rng);
+      women = seededShuffle(women, rng);
+    }
+    var n = Math.min(men.length, women.length);
+    if (mode === 'balanced' && men.length !== women.length) {
+      // Leave out randomly chosen extras before balancing, so strongest/weakest are still matched.
+      var extraM = seededShuffle(men, rng).slice(n), extraW = seededShuffle(women, rng).slice(n);
+      men = men.filter(function(e) { return extraM.indexOf(e) === -1; });
+      women = women.filter(function(e) { return extraW.indexOf(e) === -1; });
+      unpaired = unpaired.concat(extraM, extraW);
+    } else {
+      unpaired = unpaired.concat(men.slice(n), women.slice(n));
+      men = men.slice(0, n); women = women.slice(0, n);
+    }
+    for (var i = 0; i < men.length; i++) pairs.push(makePair(men[i], women[i]));
+    unpaired = unpaired.concat(list.filter(function(e) { return e.gender !== 'male' && e.gender !== 'female'; }));
+    return { pairs: pairs, unpaired: unpaired };
+  }
+  var shuffled = seededShuffle(list, rng);
+  if (shuffled.length % 2 === 1) unpaired.push(shuffled.pop());
+  if (mode === 'balanced') {
+    var sorted = shuffled.sort(byRatingDesc);
+    for (var k = 0; k < sorted.length / 2; k++) pairs.push(makePair(sorted[k], sorted[sorted.length - 1 - k]));
+  } else {
+    for (var j = 0; j < shuffled.length; j += 2) pairs.push(makePair(shuffled[j], shuffled[j + 1]));
+  }
+  return { pairs: pairs, unpaired: unpaired };
 }
 // === ADMIN PURE HELPERS END ===
 
