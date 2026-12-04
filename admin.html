@@ -493,6 +493,12 @@ var _fsdb = firebase.firestore();
 
   /* Today */
   .today-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-bottom: 24px; }
+  .fb-suggest { margin-bottom: 16px; border-color: var(--accent); }
+  .fb-sug { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+  .fb-sug:first-of-type { border-top: 0; }
+  .fb-sug-meta { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .fb-sug-meta a { color: inherit; text-decoration: underline; }
+  .fb-sug-actions { display: flex; gap: 8px; }
   .today-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 20px; }
   .today-card h2 { font-size: 20px; font-stretch: 85%; margin-bottom: 6px; }
   .today-card .muted { color: var(--muted); font-size: 14px; }
@@ -710,6 +716,7 @@ var _fsdb = firebase.firestore();
         <h1>Giải đấu</h1>
         <button class="btn btn-primary" onclick="openTournamentModal()">+ Tạo giải</button>
       </div>
+      <div class="card fb-suggest" id="fb-suggest" hidden></div>
       <div class="card">
         <div class="card-body">
           <table>
@@ -1596,6 +1603,7 @@ async function loadAll() {
     matches       = snaps[5].docs.map(function(d) { return Object.assign({id:d.id}, d.data()); });
     renderAll2();
     loadVideoData().then(function() { updateVideoStats(); initSyncStatus(); });
+    loadFbPosts();
   } catch(e) {
     console.error('loadAll error:', e);
     showToastError('Không load được dữ liệu: ' + e.message);
@@ -1971,6 +1979,7 @@ async function deleteTournament(id) {
 }
 
 function renderTournaments2() {
+  renderFbSuggestions();
   var html = '';
   if (!tournaments.length) {
     html = '<tr><td colspan="7"><div class="empty-state"><p>Chưa có giải đấu nào</p><button class="btn btn-primary" onclick="openTournamentModal()">+ Tạo giải đầu tiên</button></div></td></tr>';
@@ -5247,6 +5256,37 @@ function playerTableToImportCSV(table, opts) {
   if (!count) return { error: 'File có cột "Họ tên" nhưng không có dòng VĐV nào.' };
   return { csv: lines.join('\n'), count: count, recognized: recognized, ignored: ignored, ratingFilled: ratingFilled };
 }
+// --- Facebook tournament suggestions (data/facebook-posts.json, scripts/facebook-sync.js) ---
+function fbSuggestions(posts, existing, dismissed, today) {
+  var names = (existing || []).map(function(t) { return stripVi(t && t.name); }).filter(Boolean);
+  var skip = dismissed || {};
+  function known(key) {
+    return names.some(function(n) {
+      return n === key || (n.length > 8 && key.length > 8 && (n.indexOf(key) >= 0 || key.indexOf(n) >= 0));
+    });
+  }
+  return (posts || []).filter(function(p) {
+    var t = p && p.tournament;
+    if (!t || !t.name || skip[p.id] || known(stripVi(t.name))) return false;
+    var last = t.end_date || t.start_date;
+    return !last || !today || last >= today;
+  }).sort(function(a, b) { return String(b.date || '').localeCompare(String(a.date || '')); }).slice(0, 5);
+}
+
+function fbDateDMY(iso) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+}
+
+function fbSuggestionDescription(t, permalink) {
+  var lines = [];
+  if (t.prize_note) lines.push('Giải thưởng: ' + t.prize_note);
+  if (t.fee_note) lines.push('Lệ phí: ' + t.fee_note);
+  if (t.registration_deadline) lines.push('Hạn đăng ký: ' + fbDateDMY(t.registration_deadline));
+  if (permalink) lines.push('Nguồn: ' + permalink);
+  lines.push('(Gợi ý tự động từ bài Facebook — kiểm tra lại trước khi mở đăng ký)');
+  return lines.join('\n');
+}
 // === ADMIN PURE HELPERS END ===
 
 // === AUTH (Firebase) ===
@@ -6997,7 +7037,8 @@ function renderToday() {
   var todos = [
     { n: waitingRegs, label: 'đăng ký chờ duyệt', page: 'registrations' },
     { n: unpaid, label: 'đăng ký chưa thanh toán', page: 'registrations' },
-    { n: pendingVideos, label: 'video chờ duyệt', page: 'videos' }
+    { n: pendingVideos, label: 'video chờ duyệt', page: 'videos' },
+    { n: currentFbSuggestions().length, label: 'gợi ý giải từ Facebook', page: 'tournaments' }
   ].filter(function(t) { return t.n > 0; });
   var todoHtml = '<div class="today-card"><div class="muted">Cần xử lý</div><ul class="todo-list">' +
     (todos.length
@@ -7012,6 +7053,62 @@ function renderToday() {
       '<button class="btn btn-outline" onclick="goPage(\'tournaments\');openTournamentModal()">+ Tạo giải</button>' +
       '<button class="btn btn-outline" onclick="goPage(\'registrations\')">Duyệt đăng ký</button>' +
     '</div>';
+}
+
+// "Gợi ý giải từ Facebook": the sync bot spots tournament posts; the owner turns one into a draft.
+var fbPosts = [];
+var FB_DISMISS_KEY = 'amz_fb_dismissed';
+function fbDismissed() {
+  try { return JSON.parse(localStorage.getItem(FB_DISMISS_KEY)) || {}; } catch (e) { return {}; }
+}
+function currentFbSuggestions() {
+  return fbSuggestions(fbPosts, tournaments, fbDismissed(), new Date().toISOString().slice(0, 10));
+}
+function loadFbPosts() {
+  return fetch('data/facebook-posts.json?t=' + Date.now(), { cache: 'no-store' })
+    .then(function(r) { return r.ok ? r.json() : { posts: [] }; })
+    .then(function(d) { fbPosts = (d && d.posts) || []; renderFbSuggestions(); renderToday(); })
+    .catch(function() { fbPosts = []; });
+}
+function renderFbSuggestions() {
+  var el = document.getElementById('fb-suggest');
+  if (!el) return;
+  var list = currentFbSuggestions();
+  el.hidden = !list.length;
+  if (!list.length) { el.innerHTML = ''; return; }
+  el.innerHTML = '<div class="card-header"><h3>Gợi ý giải từ Facebook (' + list.length + ')</h3></div>' +
+    list.map(function(p) {
+      var t = p.tournament;
+      var when = fbDateDMY(t.start_date) + (t.end_date && t.end_date !== t.start_date ? ' – ' + fbDateDMY(t.end_date) : '');
+      var link = /^https:\/\/(www\.|m\.)?facebook\.com\//.test(p.permalink || '') ? p.permalink : '';
+      var meta = [when || 'Chưa rõ ngày', t.venue].filter(Boolean).map(esc).join(' · ') +
+        (link ? ' · <a href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">Xem bài gốc</a>' : '');
+      return '<div class="fb-sug"><div><strong>' + esc(t.name) + '</strong><div class="fb-sug-meta">' + meta + '</div></div>' +
+        '<div class="fb-sug-actions"><button class="btn btn-primary btn-sm" onclick="createDraftFromFb(' + jsArg(p.id) + ')">Tạo giải nháp</button>' +
+        '<button class="btn btn-outline btn-sm" onclick="dismissFbSuggestion(' + jsArg(p.id) + ')">Bỏ qua</button></div></div>';
+    }).join('');
+}
+function createDraftFromFb(postId) {
+  var p = fbPosts.find(function(x) { return x.id === postId; });
+  if (!p || !p.tournament) return;
+  var t = p.tournament;
+  openTournamentModal();
+  document.getElementById('tournamentModalTitle').textContent = 'Tạo giải nháp từ Facebook';
+  document.getElementById('t-name').value = t.name;
+  document.getElementById('t-start').value = t.start_date || '';
+  document.getElementById('t-end').value = t.end_date || '';
+  syncDateDmyDisplay('t-start');
+  syncDateDmyDisplay('t-end');
+  if (t.venue) document.getElementById('t-venue').value = t.venue;
+  document.getElementById('t-status').value = 'draft';
+  document.getElementById('t-desc').value = fbSuggestionDescription(t, p.permalink);
+}
+function dismissFbSuggestion(postId) {
+  var d = fbDismissed();
+  d[postId] = new Date().toISOString().slice(0, 10);
+  try { localStorage.setItem(FB_DISMISS_KEY, JSON.stringify(d)); } catch (e) {}
+  renderFbSuggestions();
+  renderToday();
 }
 
 // === PLAYER FILE IMPORT (Excel .xlsx / CSV from the computer) ===
