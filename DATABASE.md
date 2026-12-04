@@ -20,7 +20,7 @@ Cột "Trong code", "Trong rules", "Trong schema doc" cho thấy độ lệch gi
 | `tournaments/{id}` | Giải đấu | admin.html, app-nextjs | ✅ read:all / write:admin | ✅ |
 | `events/{id}` | Sự kiện (public) | admin.html, app-nextjs | ✅ read:all / write:admin | ⚠️ một phần |
 | `matches/{id}` | Kết quả trận → tính ELO | admin.html, app-nextjs | ✅ read:all / write:admin | ✅ |
-| `groups/{id}` | Bảng đấu vòng tròn | admin.html, app-nextjs | ✅ read:all / write:admin | ⚠️ không có trong schema doc |
+| `groups/{id}` | Bảng đấu vòng tròn | admin.html, app-nextjs | ✅ read:all / write:admin | ✅ (bổ sung 2026-12-04) |
 | `registrations/{id}` | Đăng ký giải (top-level) | admin.html, app-nextjs `dang-ky` | ✅ **create:all** / RUD:admin | ⚠️ schema để là sub-collection |
 | `elo_history/{id}` | Nhật ký ELO (append-only) | — (schema) | ❌ **Thiếu** | ✅ |
 | `settings/{id}` | `adminData` (blob tạm) + `appConfig` | admin.html | ✅ read+write:admin | ✅ |
