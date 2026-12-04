@@ -1,4 +1,4 @@
-const CACHE = 'amz-v5';
+const CACHE = 'amz-v6';
 const OFFLINE_ASSETS = [
   '/',
   '/index.html',
