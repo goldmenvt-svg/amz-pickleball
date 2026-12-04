@@ -1,0 +1,123 @@
+#!/usr/bin/env node
+// Offline tests for turning an organiser's player list (Excel/CSV rows) into the admin import CSV:
+// Vietnamese header matching, gender/rating/phone normalisation, delimiter detection.
+// Usage: node scripts/admin-import-file.test.js
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+let passCount = 0;
+let failCount = 0;
+function check(label, fn) {
+  try { fn(); passCount++; console.log(`PASS: ${label}`); }
+  catch (err) { failCount++; console.log(`FAIL: ${label} — ${err.message}`); }
+}
+
+function loadHelpers() {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'admin.html'), 'utf8');
+  const phoneLine = src.match(/^var PHONE_RE = .*$/m);
+  const start = src.indexOf('// === ADMIN PURE HELPERS START ===');
+  const end = src.indexOf('// === ADMIN PURE HELPERS END ===');
+  if (!phoneLine || start === -1 || end === -1 || end < start) throw new Error('helper block not found');
+  const sandbox = {};
+  vm.createContext(sandbox);
+  vm.runInContext(phoneLine[0] + '\n' + src.slice(start, end), sandbox);
+  return sandbox;
+}
+const h = loadHelpers();
+const plain = (v) => JSON.parse(JSON.stringify(v));
+const deq = (a, b, msg) => assert.deepStrictEqual(plain(a), plain(b), msg);
+const csvRows = (csv) => csv.split('\n').map((l) => l.split(','));
+
+check('Vietnamese headers with accents map to import fields', () => {
+  deq(['Họ và tên', 'Giới tính', 'Trình độ', 'Số điện thoại', 'CLB', 'Ghi chú', 'STT'].map(h.matchPlayerColumn),
+    ['full_name', 'gender', 'amz_rating', 'phone', 'club', 'note', null]);
+  assert.strictEqual(h.matchPlayerColumn('  HỌ TÊN VĐV '), 'full_name');
+  assert.strictEqual(h.matchPlayerColumn('Câu lạc bộ'), 'club');
+});
+
+check('gender Nam/Nữ and English values normalise; unknown values are kept for validation', () => {
+  assert.strictEqual(h.normalizeImportGender('Nam'), 'male');
+  assert.strictEqual(h.normalizeImportGender('NỮ'), 'female');
+  assert.strictEqual(h.normalizeImportGender('female'), 'female');
+  assert.strictEqual(h.normalizeImportGender('Khác'), 'khác');
+});
+
+check('rating accepts comma decimals and text around the number', () => {
+  assert.strictEqual(h.normalizeImportRating('3,5'), '3.5');
+  assert.strictEqual(h.normalizeImportRating(' 4.0+ '), '4');
+  assert.strictEqual(h.normalizeImportRating('3.4999999999'), '3.5');
+  assert.strictEqual(h.normalizeImportRating('chưa có'), 'chưa có');
+});
+
+check('phone numbers lose spaces and get the leading 0 Excel dropped', () => {
+  assert.strictEqual(h.normalizeImportPhone('912345678'), '0912345678');
+  assert.strictEqual(h.normalizeImportPhone('+84 912 345 678'), '0912345678');
+  assert.strictEqual(h.normalizeImportPhone('0912.345.678'), '0912345678');
+  assert.strictEqual(h.normalizeImportPhone(''), '');
+});
+
+check('delimiter detection: comma, semicolon (VN Excel) and tab', () => {
+  deq(h.parseDelimitedText('a,b\n1,2'), [['a', 'b'], ['1', '2']]);
+  deq(h.parseDelimitedText('﻿Họ tên;Giới tính\r\nAn;Nam\r\n'), [['Họ tên', 'Giới tính'], ['An', 'Nam']]);
+  deq(h.parseDelimitedText('a\tb\n"x, y"\t2'), [['a', 'b'], ['x, y', '2']]);
+  deq(h.parseDelimitedText('a,b\n"line1\nline2",2'), [['a', 'b'], ['line1\nline2', '2']]);
+});
+
+check('table with title rows above the header converts to import CSV', () => {
+  const res = h.playerTableToImportCSV([
+    ['DANH SÁCH VĐV GIẢI GIAO LƯU'],
+    [''],
+    ['STT', 'Họ và tên', 'Giới tính', 'Trình', 'SĐT', 'CLB', 'Size áo'],
+    ['1', 'Nguyễn Văn A', 'Nam', '3,5', '912345678', 'AMZ', 'L'],
+    ['2', 'Trần Thị B', 'Nữ', '3.0', '', 'Sen Quê', 'M'],
+    ['', '', '', '', '', '', ''],
+  ]);
+  assert.ok(!res.error, res.error);
+  assert.strictEqual(res.count, 2);
+  const rows = csvRows(res.csv);
+  deq(rows[0], ['full_name', 'gender', 'amz_rating', 'phone', 'email', 'note', 'club', 'registration_status', 'payment_status']);
+  deq(rows[1], ['Nguyễn Văn A', 'male', '3.5', '0912345678', '', '', 'AMZ', '', '']);
+  deq(rows[2], ['Trần Thị B', 'female', '3', '', '', '', 'Sen Quê', '', '']);
+  deq(res.ignored, ['STT', 'Size áo']);
+});
+
+check('separate Họ and Tên columns are joined; default rating fills blanks only', () => {
+  const res = h.playerTableToImportCSV([
+    ['Họ', 'Tên', 'Phái', 'Điểm trình'],
+    ['Lê Văn', 'Cường', 'nam', ''],
+    ['Phạm Thị', 'Dung', 'nữ', '4'],
+  ], { defaultRating: '3,0' });
+  const rows = csvRows(res.csv);
+  deq(rows[1].slice(0, 3), ['Lê Văn Cường', 'male', '3']);
+  deq(rows[2].slice(0, 3), ['Phạm Thị Dung', 'female', '4']);
+  assert.strictEqual(res.ratingFilled, 1);
+});
+
+check('a lone "Tên" column is treated as the full name; names with commas are quoted', () => {
+  const res = h.playerTableToImportCSV([['Tên', 'Giới tính'], ['Nguyễn, Văn A', 'Nam']]);
+  assert.ok(res.csv.split('\n')[1].startsWith('"Nguyễn, Văn A",male,'));
+});
+
+check('clear errors when there is no name column or no player rows', () => {
+  assert.ok(/Họ tên/.test(h.playerTableToImportCSV([['STT', 'Size'], ['1', 'L']]).error));
+  assert.ok(/không có dòng/.test(h.playerTableToImportCSV([['Họ tên', 'Giới tính']]).error));
+});
+
+check('output is accepted by the existing import CSV parser', () => {
+  const res = h.playerTableToImportCSV([['Họ tên', 'Giới tính', 'Trình'], ['An', 'Nam', '3.5']]);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'admin.html'), 'utf8');
+  const a = src.indexOf('function parseImportCSVLine(line) {');
+  const b = src.indexOf('function isValidImportGender(g)');
+  const ctx = {};
+  vm.createContext(ctx);
+  vm.runInContext(src.slice(a, b), ctx);
+  const parsed = ctx.parseImportCSV(res.csv);
+  assert.ok(!parsed.error, parsed.error);
+  deq({ n: parsed.rows[0].full_name, g: parsed.rows[0].gender, r: parsed.rows[0].amz_rating }, { n: 'An', g: 'male', r: '3.5' });
+});
+
+console.log(`\n${passCount} passed, ${failCount} failed`);
+process.exit(failCount ? 1 : 0);
