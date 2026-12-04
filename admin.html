@@ -537,6 +537,19 @@ var _fsdb = firebase.firestore();
     .score-input { width: 54px; font-size: 24px; }
     .score-inputs .score-save { width: 100%; min-height: 52px; font-size: 17px; }
   }
+
+  /* Player file import */
+  .imp-file-row { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+  .imp-file-btn { cursor: pointer; min-height: 48px; display: inline-flex; align-items: center; }
+  .imp-file-btn:focus-within { outline: 3px solid var(--accent-ink); outline-offset: 2px; }
+  .imp-default-rating { margin: 0; width: 260px; max-width: 100%; }
+  .imp-file-hint { color: var(--muted); font-size: 14px; margin: 12px 0 0; line-height: 1.6; }
+  .imp-file-info { margin-top: 12px; font-size: 15px; line-height: 1.6; }
+  .imp-file-info:empty { display: none; }
+  .imp-file-info.ok { background: #eaf6ee; border: 1px solid #b9dfc6; color: #14532d; border-radius: 8px; padding: 12px 14px; }
+  .imp-file-info.err { background: #fdecea; border: 1px solid #f2b8b2; color: #8a1f17; border-radius: 8px; padding: 12px 14px; }
+  .imp-paste { margin-top: 16px; }
+  .imp-paste summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 </style>
 </head>
 <body>
@@ -677,6 +690,7 @@ var _fsdb = firebase.firestore();
         <h1>Vận động viên</h1>
         <div class="toolbar">
           <input class="search-input" placeholder="Tìm theo tên / SĐT..." id="searchPlayer">
+          <button class="btn btn-outline" onclick="openPlayerFileImport()">Tải danh sách từ máy</button>
           <button class="btn btn-primary" onclick="openPlayerModal()">+ Thêm VĐV</button>
         </div>
       </div>
@@ -1161,7 +1175,7 @@ var _fsdb = firebase.firestore();
     <!-- IMPORT DỮ LIỆU (Commit 2 — parser + validate + preview only, CHƯA ghi Firestore) -->
     <div class="page" id="page-import">
       <div class="page-header">
-        <h1>Import dữ liệu</h1>
+        <h1>Nhập danh sách</h1>
       </div>
 
       <div style="background:rgba(245,158,11,0.10);border:1px solid var(--orange);border-radius:8px;padding:12px 16px;margin-bottom:20px;font-size:13px;color:var(--orange);">
@@ -1213,11 +1227,26 @@ var _fsdb = firebase.firestore();
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-header"><h3>2. Dán dữ liệu CSV</h3></div>
+      <div class="card" id="imp-file-card">
+        <div class="card-header"><h3>2. Chọn file danh sách từ máy (hoặc dán CSV)</h3></div>
         <div class="card-body">
-          <div class="hint-box" id="imp-csv-template">Chế độ A — cột bắt buộc: full_name,gender,amz_rating,phone,email,note</div>
-          <textarea class="form-textarea" id="imp-csv-text" rows="8" style="width:100%;font-family:monospace;font-size:12px;margin-top:10px;min-height:160px;" placeholder="Dán CSV có header row vào đây, ví dụ:&#10;full_name,gender,amz_rating,phone,email,note&#10;TEST_VDV_01,male,3.5,,,"></textarea>
+          <div class="imp-file-row">
+            <label class="btn btn-primary imp-file-btn">
+              <input type="file" id="imp-file" class="visually-hidden" accept=".xlsx,.csv,.txt,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onchange="onPlayerFileChosen(this)">
+              Chọn file Excel / CSV
+            </label>
+            <div class="form-group imp-default-rating">
+              <label class="form-label" for="imp-default-rating">Trình mặc định (khi file để trống)</label>
+              <input class="form-input" id="imp-default-rating" inputmode="decimal" placeholder="VD: 3.0">
+            </div>
+          </div>
+          <p class="imp-file-hint">Nhận file <strong>.xlsx</strong> hoặc <strong>.csv</strong>. Dòng tiêu đề nên có các cột: <strong>Họ tên</strong> (hoặc Họ + Tên), <strong>Giới tính</strong> (Nam/Nữ), <strong>Trình</strong>; không bắt buộc: SĐT, Email, CLB, Ghi chú. Cột STT và cột lạ sẽ được bỏ qua.</p>
+          <div id="imp-file-info" class="imp-file-info" role="status"></div>
+          <details class="imp-paste">
+            <summary>Hoặc dán dữ liệu CSV bằng tay</summary>
+          <div class="hint-box" id="imp-csv-template">Chế độ A — cột bắt buộc: full_name,gender,amz_rating; không bắt buộc: phone,email,note,club</div>
+          <textarea class="form-textarea" id="imp-csv-text" rows="8" style="width:100%;font-family:monospace;font-size:12px;margin-top:10px;min-height:160px;" placeholder="Dán CSV có header row vào đây, ví dụ:&#10;full_name,gender,amz_rating,phone,email,note,club&#10;TEST_VDV_01,male,3.5,,,,AMZ"></textarea>
+          </details>
           <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="previewImportCSV()">Kiểm tra danh sách</button>
         </div>
       </div>
@@ -5090,6 +5119,134 @@ function planPairs(eligible, opts) {
   }
   return { pairs: pairs, unpaired: unpaired };
 }
+// --- Player list files (Excel/CSV from organisers) -> import CSV ---
+function stripVi(s) {
+  return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+var PLAYER_COLUMN_ALIASES = {
+  full_name: ['ho ten', 'ho va ten', 'ho ten vdv', 'ten vdv', 'ho ten van dong vien', 'van dong vien', 'vdv', 'full name', 'fullname', 'full_name', 'name', 'ten day du'],
+  family_name: ['ho', 'ho dem', 'ho va ten dem', 'last name'],
+  given_name: ['ten', 'first name'],
+  gender: ['gioi tinh', 'gioi', 'gt', 'phai', 'gender', 'sex', 'nam nu'],
+  amz_rating: ['trinh', 'trinh do', 'diem trinh', 'level', 'rating', 'amz rating', 'amz_rating', 'diem', 'dupr', 'hang'],
+  phone: ['sdt', 'so dien thoai', 'dien thoai', 'dt', 'phone', 'so dt', 'mobile', 'zalo'],
+  email: ['email', 'e mail', 'mail', 'gmail'],
+  club: ['clb', 'cau lac bo', 'club', 'doi', 'don vi', 'nhom'],
+  note: ['ghi chu', 'note', 'notes', 'chu thich'],
+  registration_status: ['registration status', 'registration_status'],
+  payment_status: ['payment status', 'payment_status']
+};
+
+function matchPlayerColumn(header) {
+  var h = stripVi(header);
+  if (!h) return null;
+  var keys = Object.keys(PLAYER_COLUMN_ALIASES);
+  for (var i = 0; i < keys.length; i++) {
+    if (PLAYER_COLUMN_ALIASES[keys[i]].indexOf(h) >= 0) return keys[i];
+  }
+  return null;
+}
+
+function normalizeImportGender(v) {
+  var g = stripVi(v);
+  if (['nam', 'male', 'm', 'trai', 'boy', 'man'].indexOf(g) >= 0) return 'male';
+  if (['nu', 'female', 'f', 'gai', 'girl', 'woman'].indexOf(g) >= 0) return 'female';
+  return String(v == null ? '' : v).trim().toLowerCase();
+}
+
+function normalizeImportRating(v) {
+  var s = String(v == null ? '' : v).trim().replace(',', '.');
+  var m = s.match(/\d+(\.\d+)?/);
+  if (!m) return s;
+  var n = Math.round(parseFloat(m[0]) * 100) / 100;
+  return String(n);
+}
+
+function normalizeImportPhone(v) {
+  var s = String(v == null ? '' : v).trim().replace(/[\s.\-()]/g, '');
+  if (/^\+?84\d{9}$/.test(s)) return '0' + s.replace(/^\+?84/, '');
+  if (/^[1-9]\d{8}$/.test(s)) return '0' + s;
+  return s;
+}
+
+function parseDelimitedText(text) {
+  var src = String(text || '').replace(/^﻿/, '');
+  var firstLine = (src.split(/\r\n|\r|\n/).find(function(l) { return l.trim() !== ''; }) || '');
+  var counts = { ',': 0, ';': 0, '\t': 0 };
+  var inQ = false;
+  for (var k = 0; k < firstLine.length; k++) {
+    var c = firstLine[k];
+    if (c === '"') inQ = !inQ; else if (!inQ && counts[c] !== undefined) counts[c]++;
+  }
+  var delim = counts['\t'] > counts[';'] && counts['\t'] > counts[','] ? '\t' : (counts[';'] > counts[','] ? ';' : ',');
+  var rows = [], row = [], cur = '', inQuotes = false;
+  for (var i = 0; i < src.length; i++) {
+    var ch = src[i];
+    if (inQuotes) {
+      if (ch === '"') { if (src[i + 1] === '"') { cur += '"'; i++; } else inQuotes = false; }
+      else cur += ch;
+    } else if (ch === '"') inQuotes = true;
+    else if (ch === delim) { row.push(cur); cur = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++;
+      row.push(cur); rows.push(row); row = []; cur = '';
+    } else cur += ch;
+  }
+  row.push(cur); rows.push(row);
+  return rows.filter(function(r) { return r.some(function(c) { return String(c).trim() !== ''; }); });
+}
+
+function importCsvCell(v) {
+  var s = String(v == null ? '' : v);
+  return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+
+// table: array of rows (arrays of cell values). Finds the header row (first row in the top 10 that has a
+// name column), maps Vietnamese/English headers, normalises values and returns CSV for the import preview.
+function playerTableToImportCSV(table, opts) {
+  opts = opts || {};
+  var headerIdx = -1, cols = null;
+  for (var r = 0; r < Math.min(table.length, 10); r++) {
+    var mapped = table[r].map(matchPlayerColumn);
+    if (mapped.indexOf('full_name') >= 0 || (mapped.indexOf('family_name') >= 0 && mapped.indexOf('given_name') >= 0) || mapped.indexOf('given_name') >= 0) {
+      headerIdx = r; cols = mapped; break;
+    }
+  }
+  if (headerIdx < 0) return { error: 'Không tìm thấy cột "Họ tên" trong 10 dòng đầu của file.' };
+  var hasSplitName = cols.indexOf('family_name') >= 0 && cols.indexOf('given_name') >= 0 && cols.indexOf('full_name') < 0;
+  if (!hasSplitName && cols.indexOf('full_name') < 0) cols = cols.map(function(c) { return c === 'given_name' ? 'full_name' : c; });
+  var header = table[headerIdx];
+  var recognized = [], ignored = [];
+  cols.forEach(function(c, i) {
+    var label = String(header[i] == null ? '' : header[i]).trim();
+    if (!label) return;
+    if (c && recognized.indexOf(c) < 0) recognized.push(c); else if (!c) ignored.push(label);
+  });
+  var out = ['full_name', 'gender', 'amz_rating', 'phone', 'email', 'note', 'club', 'registration_status', 'payment_status'];
+  var lines = [out.join(',')];
+  var count = 0, ratingFilled = 0;
+  for (var j = headerIdx + 1; j < table.length; j++) {
+    var cells = table[j];
+    var rec = {};
+    cols.forEach(function(c, i) {
+      if (!c) return;
+      var v = String(cells[i] == null ? '' : cells[i]).replace(/\s+/g, ' ').trim();
+      if (v && !rec[c]) rec[c] = v;
+    });
+    if (hasSplitName) rec.full_name = [rec.family_name, rec.given_name].filter(Boolean).join(' ');
+    if (!rec.full_name) continue;
+    rec.gender = normalizeImportGender(rec.gender);
+    rec.amz_rating = rec.amz_rating ? normalizeImportRating(rec.amz_rating) : '';
+    if (!rec.amz_rating && opts.defaultRating) { rec.amz_rating = normalizeImportRating(opts.defaultRating); ratingFilled++; }
+    rec.phone = normalizeImportPhone(rec.phone);
+    lines.push(out.map(function(k) { return importCsvCell(rec[k] || ''); }).join(','));
+    count++;
+  }
+  if (!count) return { error: 'File có cột "Họ tên" nhưng không có dòng VĐV nào.' };
+  return { csv: lines.join('\n'), count: count, recognized: recognized, ignored: ignored, ratingFilled: ratingFilled };
+}
 // === ADMIN PURE HELPERS END ===
 
 // === AUTH (Firebase) ===
@@ -5745,7 +5902,7 @@ function onImportModeChange() {
   var tpl = document.getElementById('imp-csv-template');
   tpl.textContent = mode === 'B'
     ? 'Chế độ B — cột bắt buộc: full_name,gender,amz_rating,phone,email,note,registration_status,payment_status (registration_status mặc định "confirmed", payment_status mặc định "paid" nếu để trống)'
-    : 'Chế độ A — cột bắt buộc: full_name,gender,amz_rating,phone,email,note';
+    : 'Chế độ A — cột bắt buộc: full_name,gender,amz_rating; không bắt buộc: phone,email,note,club';
 }
 
 function onImportTournamentChange() {
@@ -5851,7 +6008,7 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
     return {
       stt: idx + 1,
       full_name: fullName, gender: gender, amz_rating: amzRating, phone: phone, email: email,
-      note: row.note || '', registration_status: regStatus, payment_status: payStatus,
+      note: row.note || '', club: (row.club || '').trim(), registration_status: regStatus, payment_status: payStatus,
       level: level, issues: issues
     };
   });
@@ -6057,7 +6214,7 @@ async function writeImportData() {
       if (r.action === 'create_player') {
         var pRef = _fsdb.collection('players').doc();
         ops.push({ ref: pRef, data: {
-          full_name: r.full_name, gender: r.gender, amz_rating: parseFloat(r.amz_rating),
+          full_name: r.full_name, gender: r.gender, amz_rating: parseFloat(r.amz_rating), club: r.club || '',
           source: 'admin_import', import_batch_id: importBatchId, created_at: nowIso
         }});
         var contact_pRef = { phone: normalizePhone(r.phone), email: r.email || '', note: r.note || '' };
@@ -6066,7 +6223,7 @@ async function writeImportData() {
       } else if (r.action === 'create_player_create_registration') {
         var pRef2 = _fsdb.collection('players').doc();
         ops.push({ ref: pRef2, data: {
-          full_name: r.full_name, gender: r.gender, amz_rating: parseFloat(r.amz_rating),
+          full_name: r.full_name, gender: r.gender, amz_rating: parseFloat(r.amz_rating), club: r.club || '',
           source: 'admin_import', import_batch_id: importBatchId, created_at: nowIso
         }});
         var contact_pRef2 = { phone: normalizePhone(r.phone), email: r.email || '', note: r.note || '' };
@@ -6855,6 +7012,147 @@ function renderToday() {
       '<button class="btn btn-outline" onclick="goPage(\'tournaments\');openTournamentModal()">+ Tạo giải</button>' +
       '<button class="btn btn-outline" onclick="goPage(\'registrations\')">Duyệt đăng ký</button>' +
     '</div>';
+}
+
+// === PLAYER FILE IMPORT (Excel .xlsx / CSV from the computer) ===
+async function inflateRaw(bytes) {
+  var stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function readZipEntries(buf) {
+  var dv = new DataView(buf);
+  var eocd = -1;
+  for (var i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 66000); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('File Excel bị hỏng hoặc không phải .xlsx');
+  var n = dv.getUint16(eocd + 10, true);
+  var p = dv.getUint32(eocd + 16, true);
+  var dec = new TextDecoder();
+  var entries = {};
+  for (var k = 0; k < n; k++) {
+    var method = dv.getUint16(p + 10, true);
+    var size = dv.getUint32(p + 20, true);
+    var nameLen = dv.getUint16(p + 28, true);
+    var extraLen = dv.getUint16(p + 30, true);
+    var commentLen = dv.getUint16(p + 32, true);
+    var local = dv.getUint32(p + 42, true);
+    var name = dec.decode(new Uint8Array(buf, p + 46, nameLen));
+    entries[name] = { method: method, size: size, local: local };
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return {
+    names: Object.keys(entries),
+    text: async function(name) {
+      var e = entries[name];
+      if (!e) return null;
+      var start = e.local + 30 + dv.getUint16(e.local + 26, true) + dv.getUint16(e.local + 28, true);
+      var raw = new Uint8Array(buf, start, e.size);
+      return dec.decode(e.method === 0 ? raw : await inflateRaw(raw));
+    }
+  };
+}
+
+function xmlDoc(text) { return new DOMParser().parseFromString(text, 'application/xml'); }
+function xmlAll(node, tag) { return Array.prototype.slice.call(node.getElementsByTagNameNS('*', tag)); }
+
+async function readXlsxFirstSheet(buf) {
+  var zip = await readZipEntries(buf);
+  var sheetPath = 'xl/worksheets/sheet1.xml';
+  var wbText = await zip.text('xl/workbook.xml');
+  var relsText = await zip.text('xl/_rels/workbook.xml.rels');
+  if (wbText && relsText) {
+    var firstSheet = xmlAll(xmlDoc(wbText), 'sheet')[0];
+    var rid = firstSheet && (firstSheet.getAttribute('r:id') || firstSheet.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id'));
+    var rel = xmlAll(xmlDoc(relsText), 'Relationship').find(function(r) { return r.getAttribute('Id') === rid; });
+    if (rel) {
+      var target = rel.getAttribute('Target').replace(/^\//, '');
+      sheetPath = target.indexOf('xl/') === 0 ? target : 'xl/' + target;
+    }
+  }
+  var shared = [];
+  var ssText = await zip.text('xl/sharedStrings.xml');
+  if (ssText) shared = xmlAll(xmlDoc(ssText), 'si').map(function(si) { return xmlAll(si, 't').map(function(t) { return t.textContent; }).join(''); });
+  var sheetText = await zip.text(sheetPath);
+  if (!sheetText) throw new Error('Không tìm thấy trang tính đầu tiên trong file Excel');
+  var table = [];
+  xmlAll(xmlDoc(sheetText), 'row').forEach(function(rowEl) {
+    var rIdx = parseInt(rowEl.getAttribute('r'), 10) - 1;
+    if (isNaN(rIdx)) rIdx = table.length;
+    var row = [];
+    xmlAll(rowEl, 'c').forEach(function(c, ci) {
+      var ref = c.getAttribute('r') || '';
+      var letters = (ref.match(/^[A-Z]+/) || [''])[0];
+      var col = letters ? letters.split('').reduce(function(a, ch) { return a * 26 + ch.charCodeAt(0) - 64; }, 0) - 1 : ci;
+      var type = c.getAttribute('t');
+      var vEl = xmlAll(c, 'v')[0];
+      var v = vEl ? vEl.textContent : '';
+      if (type === 's') v = shared[parseInt(v, 10)] || '';
+      else if (type === 'inlineStr') v = xmlAll(c, 't').map(function(t) { return t.textContent; }).join('');
+      row[col] = v;
+    });
+    table[rIdx] = row;
+  });
+  return table.filter(Boolean).map(function(r) { return Array.from(r, function(v) { return v == null ? '' : v; }); });
+}
+
+async function readPlayerFile(file) {
+  var name = (file.name || '').toLowerCase();
+  if (/\.xls$/.test(name)) throw new Error('File .xls (Excel đời cũ) chưa đọc được. Mở file trong Excel, chọn Lưu thành (Save As) → "Excel Workbook (.xlsx)" rồi tải lại.');
+  var buf = await file.arrayBuffer();
+  var head = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+  if (head[0] === 0x50 && head[1] === 0x4b) {
+    if (typeof DecompressionStream === 'undefined') throw new Error('Trình duyệt này quá cũ để đọc Excel. Hãy dùng Chrome/Edge mới, hoặc lưu file thành CSV.');
+    return readXlsxFirstSheet(buf);
+  }
+  var text = new TextDecoder('utf-8').decode(buf);
+  if (text.indexOf('�') >= 0) {
+    try { text = new TextDecoder('windows-1258').decode(buf); } catch (e) { /* keep utf-8 */ }
+  }
+  return parseDelimitedText(text);
+}
+
+var IMPORT_FIELD_LABELS = { full_name: 'Họ tên', family_name: 'Họ', given_name: 'Tên', gender: 'Giới tính', amz_rating: 'Trình', phone: 'SĐT', email: 'Email', club: 'CLB', note: 'Ghi chú', registration_status: 'Trạng thái đăng ký', payment_status: 'Thanh toán' };
+
+function openPlayerFileImport() {
+  goPage('import');
+  var mode = document.getElementById('imp-mode');
+  if (mode && mode.value !== 'A') { mode.value = 'A'; onImportModeChange(); }
+  var input = document.getElementById('imp-file');
+  if (input) input.click();
+  var card = document.getElementById('imp-file-card');
+  if (card) card.scrollIntoView({ block: 'start' });
+}
+
+async function onPlayerFileChosen(input) {
+  var file = input.files && input.files[0];
+  var info = document.getElementById('imp-file-info');
+  if (!file) return;
+  info.className = 'imp-file-info';
+  info.textContent = 'Đang đọc file ' + file.name + '…';
+  try {
+    var table = await readPlayerFile(file);
+    var res = playerTableToImportCSV(table, { defaultRating: document.getElementById('imp-default-rating').value });
+    if (res.error) throw new Error(res.error);
+    document.getElementById('imp-csv-text').value = res.csv;
+    var labels = res.recognized.map(function(k) { return IMPORT_FIELD_LABELS[k] || k; });
+    info.className = 'imp-file-info ok';
+    info.innerHTML = '✓ Đã đọc <strong>' + esc(file.name) + '</strong>: <strong>' + res.count + '</strong> VĐV.<br>' +
+      'Cột nhận ra: ' + esc(labels.join(', ')) +
+      (res.ignored.length ? '<br>Cột bỏ qua: ' + esc(res.ignored.join(', ')) : '') +
+      (res.ratingFilled ? '<br>Đã điền trình mặc định cho ' + res.ratingFilled + ' VĐV.' : '') +
+      (res.recognized.indexOf('amz_rating') < 0 && !res.ratingFilled ? '<br><strong>File không có cột Trình</strong> — nhập "Trình mặc định" rồi chọn lại file.' : '') +
+      (res.recognized.indexOf('gender') < 0 ? '<br><strong>File không có cột Giới tính</strong> — thêm cột "Giới tính" (Nam/Nữ) vào file.' : '');
+    previewImportCSV();
+    var result = document.getElementById('imp-result');
+    if (result) result.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  } catch (e) {
+    info.className = 'imp-file-info err';
+    info.textContent = 'Không đọc được file: ' + (e && e.message ? e.message : e);
+  } finally {
+    input.value = '';
+  }
 }
 
 // Init

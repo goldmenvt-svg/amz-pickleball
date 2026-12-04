@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node scripts/sync-youtube.retry.test.js && node scripts/video-discover.quality.test.js && node scripts/admin-modal-pointer.test.js && node scripts/admin-helpers.test.js && node scripts/admin-draw.test.js && node scripts/push-videos.test.js",
+    "test": "node scripts/sync-youtube.retry.test.js && node scripts/video-discover.quality.test.js && node scripts/admin-modal-pointer.test.js && node scripts/admin-helpers.test.js && node scripts/admin-draw.test.js && node scripts/admin-import-file.test.js && node scripts/push-videos.test.js",
     "lint": "eslint scripts api middleware.js",
     "format:check": "prettier --check eslint.config.js"
   },
