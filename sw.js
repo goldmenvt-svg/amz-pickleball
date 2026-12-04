@@ -2,7 +2,7 @@ const CACHE = 'amz-v6';
 const OFFLINE_ASSETS = [
   '/',
   '/index.html',
-  '/logo.jpg',
+  '/logo.jpg?v=2',
   '/manifest.json'
 ];
 
