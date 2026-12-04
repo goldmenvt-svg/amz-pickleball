@@ -6,6 +6,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AMZ Pickleball — Quản Lý VĐV & Giải Đấu</title>
 <meta name="robots" content="noindex, nofollow">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,600..900&family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
 <!-- Firebase compat SDK — replace PLACEHOLDER values after creating your Firebase project -->
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
@@ -372,6 +375,168 @@ var _fsdb = firebase.firestore();
 
   .form-row-3 { display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px; }
   @media (max-width:768px) { .form-row-3 { grid-template-columns:1fr; } }
+  /* ═══════════════════════════════════════════════════════════════════
+     ADMIN FRIENDLY THEME — light & warm, readable in sunlight at courtside.
+     Overrides only (everything above stays as the fallback). Lime = actions.
+     ═══════════════════════════════════════════════════════════════════ */
+  :root {
+    --bg: #f6f7f2; --surface: #ffffff; --surface2: #eef0e8; --border: #dde0d4; --border-strong: #c9cdbf;
+    --text: #14181c; --muted: #5a6168; --ink: #0c1014;
+    --accent: #c8f03a; --accent2: #b9e22a; --accent-ink: #4d6b00;
+    --red: #c0352b; --green: #1f8a4c; --blue: #1f5fbf; --orange: #b45309;
+    --green-btn: #1f8a4c; --red-btn: #c0352b; --indigo-btn: #4338ca;
+    --r: 10px; --r-lg: 14px;
+    --font: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-display: 'Archivo', system-ui, sans-serif;
+  }
+  body { font-family: var(--font); font-size: 16px; line-height: 1.5; background: var(--bg); color: var(--text); -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { font-family: var(--font-display); }
+  :focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+
+  /* Sidebar: dark ink with lime highlight */
+  .sidebar { background: var(--ink); border-right: none; color: #e8ece4; flex-direction: column; padding: 20px 0 12px; }
+  @media (min-width: 769px) { .sidebar { display: flex; } }
+  .sidebar-logo { border-bottom-color: rgba(255,255,255,0.08); }
+  .sidebar-logo h2 { color: #ffffff; font-size: 20px; font-stretch: 85%; }
+  .sidebar-logo p { color: #9aa39a; font-size: 13px; }
+  .nav-group-title { padding: 16px 20px 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: #8a9389; }
+  .sidebar .nav-item { color: #cfd6cb; font-size: 15px; padding: 10px 20px; min-height: 44px; transition: background 0.15s, color 0.15s; }
+  .sidebar .nav-item:hover { color: #ffffff; background: rgba(255,255,255,0.06); }
+  .sidebar .nav-item.active { color: #ffffff; background: rgba(200,240,58,0.14); border-right: 3px solid var(--accent); }
+  .sidebar .nav-item.active svg { color: var(--accent); }
+  .nav-badge { color: #14181c; border-radius: 6px; font-size: 11px; }
+  .sidebar-footer { padding: 16px 20px 4px; margin-top: auto; border-top: 1px solid rgba(255,255,255,0.08); display: grid; gap: 8px; }
+  .sidebar .btn-outline { background: transparent; color: #e8ece4; border-color: rgba(255,255,255,0.2); }
+  .sidebar .btn-outline:hover { border-color: rgba(255,255,255,0.45); }
+
+  .main { padding: 32px 40px 48px; max-width: 1320px; min-width: 0; }
+  .mobile-more-grid button.active { border-color: var(--accent-ink); color: var(--accent-ink); background: #f3fbd6; font-weight: 700; }
+  .page-header { flex-wrap: wrap; gap: 12px; }
+  .page-header h1 { font-size: 28px; font-weight: 800; font-stretch: 85%; letter-spacing: -0.01em; }
+  .section-title { font-family: var(--font-display); font-size: 17px; }
+
+  /* Cards & stats */
+  .card, .stat-card { border-radius: var(--r-lg); box-shadow: 0 1px 2px rgba(20,24,28,0.04); }
+  .card-header h3 { font-size: 16px; }
+  .stat-card .stat-label { font-size: 13px; letter-spacing: 0.02em; text-transform: none; font-weight: 600; }
+  .stat-card .stat-value { font-family: var(--font-display); font-size: 34px; font-variant-numeric: tabular-nums; }
+  .stat-card .stat-sub { font-size: 13px; }
+
+  /* Buttons */
+  .btn { min-height: 44px; padding: 10px 18px; font-size: 15px; border-radius: 10px; justify-content: center; transition: background 0.15s, border-color 0.15s, color 0.15s; }
+  .btn-sm { min-height: 40px; padding: 8px 14px; font-size: 14px; }
+  .btn-primary { background: var(--accent); color: #14181c; font-weight: 700; }
+  .btn-primary:hover { background: var(--accent2); }
+  .btn-outline { background: var(--surface); border: 1px solid var(--border-strong); color: var(--text); }
+  .btn-outline:hover { border-color: var(--text); }
+  .icon-btn { min-width: 40px; min-height: 40px; }
+
+  /* Forms */
+  .form-label { font-size: 14px; text-transform: none; letter-spacing: 0; color: var(--text); font-weight: 600; }
+  .form-input, .form-select, .form-textarea, .search-input, .filter-row select, .login-box input {
+    background: var(--surface); border: 1px solid var(--border-strong); color: var(--text); font-size: 16px; min-height: 48px; border-radius: 10px;
+  }
+  .form-textarea { min-height: 96px; }
+  .search-input { width: 280px; padding: 10px 14px; }
+  .filter-row { gap: 10px; flex-wrap: wrap; }
+  .filter-row select { min-width: 220px; padding: 10px 12px; }
+  .hint-box { background: var(--surface2); border: 1px solid var(--border); color: var(--text); font-size: 14px; }
+  .hint-box strong { color: var(--text); }
+
+  /* Tables */
+  th { font-size: 12px; letter-spacing: 0.04em; color: var(--muted); background: var(--surface2); }
+  td { font-size: 15px; }
+  tr:hover td { background: #fafbf6; }
+
+  /* Badges & accents readable on light */
+  .badge { border-radius: 6px; font-size: 12px; padding: 4px 8px; }
+  .badge-green { background: #e3f3e9; color: #17683a; }
+  .badge-blue { background: #e3ecf9; color: #1a4f9e; }
+  .badge-orange { background: #fbefdf; color: #8a4307; }
+  .badge-red { background: #fbe6e4; color: #9e2a22; }
+  .badge-muted { background: var(--surface2); color: var(--muted); }
+  .elo-badge { background: #eef6d4; color: var(--accent-ink); border-radius: 6px; }
+  .bracket-group-title, .standings-winner { color: var(--accent-ink); }
+  .tab-btn { font-size: 15px; min-height: 44px; }
+  .tab-btn.active { color: var(--text); border-bottom: 3px solid var(--accent); }
+
+  /* Modal & toast */
+  .modal-overlay { background: rgba(12,16,20,0.45); }
+  .modal { border-radius: 16px; box-shadow: 0 20px 60px rgba(12,16,20,0.25); }
+  .modal-header h3 { font-size: 20px; }
+  .toast { box-shadow: 0 8px 24px rgba(12,16,20,0.15); font-size: 15px; border-left-width: 4px; }
+
+  /* Login */
+  .login-screen { background: radial-gradient(circle at 20% 0%, #eef6d4 0%, var(--bg) 60%); }
+  .login-box { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 20px 60px rgba(12,16,20,0.12); }
+  .login-box h2 { font-size: 30px; font-stretch: 85%; }
+  .login-box h2 span { color: var(--accent-ink); }
+
+  /* Tournament steps */
+  .tour-steps-wrap { margin: -8px 0 20px; }
+  .tour-ctx { font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+  .tour-ctx strong { color: var(--text); }
+  .tour-steps { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+  .tour-step { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; min-height: 44px; padding: 6px 14px 6px 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font: inherit; font-size: 14px; cursor: pointer; }
+  .tour-step .n { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 700; background: var(--surface2); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tour-step.done .n { background: var(--green); color: #ffffff; }
+  .tour-step.current { background: var(--ink); color: #ffffff; border-color: var(--ink); }
+  .tour-step.current .n { background: var(--accent); color: #14181c; }
+
+  /* Score entry: scoreboard style */
+  .score-row { padding: 14px 16px; gap: 12px; flex-wrap: wrap; }
+  .score-teams { font-size: 16px; }
+  .score-side { display: inline-flex; align-items: center; gap: 4px; }
+  .score-input { width: 64px; height: 56px; font-size: 26px; font-family: var(--font-display); font-weight: 800; text-align: center; border-radius: 10px; background: var(--surface); border: 2px solid var(--border-strong); color: var(--text); font-variant-numeric: tabular-nums; }
+  .score-step { width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; color: var(--text); }
+  .score-step:active { background: var(--surface2); }
+
+  /* Today */
+  .today-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; margin-bottom: 24px; }
+  .today-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); padding: 20px; }
+  .today-card h2 { font-size: 20px; font-stretch: 85%; margin-bottom: 6px; }
+  .today-card .muted { color: var(--muted); font-size: 14px; }
+  .today-big { font-family: var(--font-display); font-size: 40px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+  .today-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .todo-list { list-style: none; display: grid; gap: 8px; margin-top: 8px; }
+  .todo-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--surface2); font-size: 15px; }
+  .todo-list .count { font-family: var(--font-display); font-weight: 800; font-size: 20px; margin-right: 8px; }
+  .todo-list li.ok { background: #e3f3e9; color: #17683a; }
+  .shortcut-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 24px; }
+
+  @media (max-width: 768px) {
+    .main { padding: 16px 14px 104px; }
+    .page-header h1 { font-size: 24px; }
+    .toolbar { width: 100%; flex-wrap: wrap; }
+    .search-input { width: 100%; }
+    .filter-row select { min-width: 0; flex: 1 1 100%; }
+    .today-grid { grid-template-columns: 1fr; }
+    .mobile-nav { background: var(--ink); border-top: none; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
+    .mobile-nav button { color: #cfd6cb; font-size: 12px; min-height: 52px; }
+    .mobile-nav button.active { color: #ffffff; }
+    .mobile-nav button.mobile-nav-primary { color: #ffffff; font-weight: 700; }
+    .mobile-nav button.mobile-nav-primary svg { width: 46px; height: 46px; padding: 10px; margin-top: -22px; border-radius: 50%; background: var(--accent); color: #14181c; box-shadow: 0 6px 16px rgba(0,0,0,0.35); }
+    .toast { left: 12px; right: 12px; bottom: 88px; }
+    .mobile-more-panel { background: var(--surface); }
+    .mobile-more-group { grid-column: 1 / -1; font-size: 12px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); padding: 8px 2px 0; }
+    /* Wide tables become stacked cards */
+    table.table-cards thead { display: none; }
+    table.table-cards, table.table-cards tbody, table.table-cards tr, table.table-cards td { display: block; width: auto; }
+    table.table-cards tr { border: 1px solid var(--border); border-radius: 12px; margin: 10px; padding: 8px 12px; background: var(--surface); }
+    table.table-cards td { border: none; padding: 6px 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 15px; text-align: right; }
+    table.table-cards td::before { content: attr(data-label); font-size: 13px; color: var(--muted); font-weight: 600; text-align: left; flex-shrink: 0; }
+    table.table-cards td:first-child { font-size: 17px; justify-content: flex-start; text-align: left; }
+    table.table-cards td:first-child::before, table.table-cards td[colspan]::before, table.table-cards td[data-label=""]::before { content: none; }
+    table.table-cards td[colspan] { display: block; text-align: center; }
+    table.table-cards td.actions-cell { justify-content: flex-end; flex-wrap: wrap; }
+    tr:hover td { background: transparent; }
+    .score-row { flex-direction: column; align-items: stretch; }
+    .score-inputs { justify-content: center; flex-wrap: wrap; gap: 6px; }
+    .score-side { gap: 3px; }
+    .score-step { width: 38px; }
+    .score-input { width: 54px; font-size: 24px; }
+    .score-inputs .score-save { width: 100%; min-height: 52px; font-size: 17px; }
+  }
 </style>
 </head>
 <body>
@@ -379,7 +544,7 @@ var _fsdb = firebase.firestore();
 <div class="login-screen" id="loginScreen">
   <div class="login-box">
     <h2>AMZ<span>.</span> Admin</h2>
-    <p>Đăng nhập bằng tài khoản Firebase</p>
+    <p>Chào mừng trở lại! Đăng nhập để quản lý sân và giải đấu.</p>
     <input type="email" id="loginEmail" placeholder="Email" autocomplete="username" aria-label="Email" autofocus>
     <input type="password" id="loginPass" placeholder="Mật khẩu" autocomplete="current-password" aria-label="Mật khẩu">
     <button class="btn btn-primary" id="loginBtn">Đăng nhập</button>
@@ -388,32 +553,28 @@ var _fsdb = firebase.firestore();
 </div>
 
 <div class="app" id="appMain" style="display:none;">
-  <aside class="sidebar">
+  <aside class="sidebar" aria-label="Menu quản trị">
     <div class="sidebar-logo">
       <h2>AMZ<span>.</span> Admin</h2>
-      <p>Quản lý VĐV & Giải đấu</p>
+      <p>Quản lý sân &amp; giải đấu</p>
     </div>
     <button class="nav-item active" data-page="dashboard">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>
-      Tổng quan
+      Hôm nay
     </button>
-    <button class="nav-item" data-page="players">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
-      Vận động viên
-      <span class="nav-badge" id="playerCount">0</span>
-    </button>
+    <div class="nav-group-title">Giải đấu</div>
     <button class="nav-item" data-page="tournaments">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
       Giải đấu
-    </button>
-    <button class="nav-item" data-page="registrations">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-      Đăng ký giải
     </button>
     <button class="nav-item" data-page="events">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
       Nội dung thi đấu
       <span class="nav-badge" id="eventCount" style="display:none">0</span>
+    </button>
+    <button class="nav-item" data-page="registrations">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      Đăng ký giải
     </button>
     <button class="nav-item" data-page="bracket">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="6" height="4"/><rect x="16" y="3" width="6" height="4"/><rect x="16" y="11" width="6" height="4"/><path d="M8 9h4v6H8"/><path d="M12 12h4"/></svg>
@@ -425,12 +586,19 @@ var _fsdb = firebase.firestore();
     </button>
     <button class="nav-item" data-page="scores">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 12l2 2 4-4"/></svg>
-      Nhập tỷ số
+      Nhập điểm
     </button>
     <button class="nav-item" data-page="standings">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
       Bảng xếp hạng
     </button>
+    <div class="nav-group-title">Vận động viên</div>
+    <button class="nav-item" data-page="players">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>
+      Vận động viên
+      <span class="nav-badge" id="playerCount">0</span>
+    </button>
+    <div class="nav-group-title">Website</div>
     <button class="nav-item" data-page="videos">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
       Video
@@ -440,16 +608,17 @@ var _fsdb = firebase.firestore();
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>
       Bảng giá
     </button>
+    <div class="nav-group-title">Công cụ</div>
     <button class="nav-item" data-page="import">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      Import dữ liệu
+      Nhập danh sách
     </button>
-    <div style="padding:16px 20px;margin-top:auto;border-top:1px solid var(--border);">
-      <button class="btn btn-outline" style="width:100%;justify-content:center;" onclick="exportAll()">
+    <div class="sidebar-footer">
+      <button class="btn btn-outline" style="width:100%;" onclick="exportAll()">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        Xuất CSV
+        Xuất danh sách VĐV (Excel)
       </button>
-      <button class="btn btn-outline" style="width:100%;justify-content:center;margin-top:8px;color:var(--muted);" onclick="logout()">
+      <button class="btn btn-outline" style="width:100%;" onclick="logout()">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         Đăng xuất
       </button>
@@ -461,15 +630,16 @@ var _fsdb = firebase.firestore();
     <!-- DASHBOARD -->
     <div class="page active" id="page-dashboard">
       <div class="page-header">
-        <h1>Tổng quan</h1>
+        <h1 id="today-title">Hôm nay</h1>
         <div class="toolbar">
           <span id="saveIndicator" style="font-size:12px;color:var(--muted);margin-right:8px;"></span>
           <button class="btn btn-primary" onclick="exportDataToWeb()" id="btnExportWeb">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5"/><polyline points="5 12 12 5 19 12"/><line x1="5" y1="19" x2="19" y2="19"/></svg>
-            Xuất dữ liệu lên web
+            Đăng lên website
           </button>
         </div>
       </div>
+      <div id="today-panel"></div>
       <div class="stats-row">
         <div class="stat-card">
           <div class="stat-label">Tổng VĐV</div>
@@ -482,14 +652,14 @@ var _fsdb = firebase.firestore();
           <div class="stat-sub">Đã tạo</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Đang chờ duyệt</div>
+          <div class="stat-label">Chưa thanh toán</div>
           <div class="stat-value" id="s-pending">0</div>
           <div class="stat-sub">Đăng ký giải</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Trình TB</div>
+          <div class="stat-label">Phong độ trung bình</div>
           <div class="stat-value" id="s-avg">0</div>
-          <div class="stat-sub">Trung bình</div>
+          <div class="stat-sub">Điểm Elo của VĐV</div>
         </div>
       </div>
       <div class="card">
@@ -513,7 +683,7 @@ var _fsdb = firebase.firestore();
       <div class="card">
         <div class="card-body">
           <table>
-            <thead><tr><th>Họ tên</th><th>SĐT</th><th>CLB</th><th>Trình</th><th>ELO</th><th>Ghi chú</th><th><span class="visually-hidden">Thao tác</span></th></tr></thead>
+            <thead><tr><th>Họ tên</th><th>SĐT</th><th>CLB</th><th>Trình</th><th>Phong độ</th><th>Ghi chú</th><th><span class="visually-hidden">Thao tác</span></th></tr></thead>
             <tbody id="players-table"></tbody>
           </table>
         </div>
@@ -541,7 +711,7 @@ var _fsdb = firebase.firestore();
       <div class="page-header">
         <h1>Đăng ký giải</h1>
         <div class="toolbar">
-          <select class="form-select" style="width:200px;padding:8px 12px;font-size:13px;" id="filterTournament">
+          <select class="form-select" id="filterTournament">
             <option value="">Tất cả giải đấu</option>
           </select>
           <button class="btn btn-primary" onclick="openReg2Modal()">+ Đăng ký</button>
@@ -562,7 +732,7 @@ var _fsdb = firebase.firestore();
       <div class="page-header">
         <h1>Nội dung thi đấu</h1>
         <div class="toolbar">
-          <select class="form-select" style="width:200px;padding:8px 12px;font-size:13px;" id="filterEventTournament" onchange="renderEvents()">
+          <select class="form-select" id="filterEventTournament" onchange="renderEvents()">
             <option value="">Tất cả giải đấu</option>
           </select>
           <button class="btn btn-primary" onclick="openEventModal()">+ Tạo nội dung</button>
@@ -604,7 +774,7 @@ var _fsdb = firebase.firestore();
               </select>
             </div>
             <button class="btn btn-primary" style="width:100%;margin:12px 0 0;" onclick="previewAutoPairing()" id="btn-autopair-preview" disabled>Xem trước ghép cặp</button>
-            <div id="autopair-repreview-note" style="display:none;font-size:12px;color:var(--orange);margin-top:6px;">⚠ Bấm "Bốc lại preview" sẽ tạo phương án khác. Chỉ phương án đang hiển thị cuối cùng mới được lưu.</div>
+            <div id="autopair-repreview-note" style="display:none;font-size:12px;color:var(--orange);margin-top:6px;">⚠ Bấm "Bốc lại" sẽ tạo phương án khác. Chỉ phương án đang hiển thị cuối cùng mới được lưu.</div>
             <div id="autopair-preview" style="display:none;margin-top:16px;">
               <div style="background:rgba(245,158,11,0.12);border:1px solid var(--orange);border-radius:8px;padding:10px 14px;margin-bottom:14px;font-size:13px;color:var(--orange);">
                 ⚠ Đây chỉ là bản xem trước, chưa lưu vào hệ thống.<br>
@@ -684,7 +854,7 @@ var _fsdb = firebase.firestore();
 
     <!-- SCORES (Nhập tỷ số) -->
     <div class="page" id="page-scores">
-      <div class="page-header"><h1>Nhập tỷ số</h1></div>
+      <div class="page-header"><h1>Nhập điểm</h1></div>
       <div class="filter-row">
         <select id="scores-tournament" onchange="onScoresTournamentChange()">
           <option value="">Chọn giải đấu</option>
@@ -722,11 +892,11 @@ var _fsdb = firebase.firestore();
         <div class="empty-state"><p>Chọn giải đấu và nội dung thi đấu</p></div>
       </div>
       <div style="margin-top:32px;">
-        <div class="section-title">ELO Toàn hệ thống (Top 20)</div>
+        <div class="section-title">Điểm phong độ toàn CLB (Top 20)</div>
         <div class="card">
           <div class="card-body">
             <table>
-              <thead><tr><th class="standings-rank">#</th><th>VĐV</th><th>Club</th><th>ELO</th><th>Trình AMZ</th></tr></thead>
+              <thead><tr><th class="standings-rank">#</th><th>VĐV</th><th>CLB</th><th>Phong độ</th><th>Trình AMZ</th></tr></thead>
               <tbody id="elo-table"></tbody>
             </table>
           </div>
@@ -748,7 +918,7 @@ var _fsdb = firebase.firestore();
 
       <div class="sync-bar" id="syncBar">
         <span class="sync-dot ok" id="syncDot"></span>
-        <span class="sync-msg ok" id="syncMsg">GitHub push qua server API — token bảo mật server-side</span>
+        <span class="sync-msg ok" id="syncMsg">Sẵn sàng — thay đổi video sẽ được đăng lên website</span>
       </div>
 
       <div class="stats-row" style="grid-template-columns: repeat(4, 1fr);">
@@ -1048,7 +1218,7 @@ var _fsdb = firebase.firestore();
         <div class="card-body">
           <div class="hint-box" id="imp-csv-template">Chế độ A — cột bắt buộc: full_name,gender,amz_rating,phone,email,note</div>
           <textarea class="form-textarea" id="imp-csv-text" rows="8" style="width:100%;font-family:monospace;font-size:12px;margin-top:10px;min-height:160px;" placeholder="Dán CSV có header row vào đây, ví dụ:&#10;full_name,gender,amz_rating,phone,email,note&#10;TEST_VDV_01,male,3.5,,,"></textarea>
-          <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="previewImportCSV()">Parse &amp; Preview</button>
+          <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="previewImportCSV()">Kiểm tra danh sách</button>
         </div>
       </div>
 
@@ -1087,31 +1257,33 @@ var _fsdb = firebase.firestore();
   </main>
 </div>
 
-<div class="mobile-nav">
-  <button data-page="dashboard" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>Tổng quan</button>
-  <button data-page="players"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4-4v2"/><circle cx="9" cy="7" r="4"/></svg>VĐV</button>
-  <button data-page="tournaments"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>Giải</button>
-  <button data-page="registrations"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>Đăng ký</button>
-  <button data-page="videos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>Video</button>
-<button type="button" id="mobileMoreBtn" aria-expanded="false" aria-controls="mobileMore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Thêm</button>
-</div>
+<nav class="mobile-nav" aria-label="Menu nhanh">
+  <button data-page="dashboard" class="active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V21a1 1 0 01-1 1h-5v-6h-6v6H4a1 1 0 01-1-1z"/></svg>Hôm nay</button>
+  <button data-page="tournaments"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>Giải đấu</button>
+  <button data-page="scores" class="mobile-nav-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>Nhập điểm</button>
+  <button data-page="players"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>VĐV</button>
+  <button type="button" id="mobileMoreBtn" aria-expanded="false" aria-controls="mobileMore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Thêm</button>
+</nav>
 <div class="mobile-more" id="mobileMore" hidden role="dialog" aria-modal="true" aria-labelledby="mobileMoreTitle">
   <div class="mobile-more-panel">
     <div class="mobile-more-head"><span id="mobileMoreTitle">Tất cả mục</span><button type="button" class="modal-close" id="mobileMoreClose" aria-label="Đóng">&times;</button></div>
     <div class="mobile-more-grid">
-      <button type="button" data-page="dashboard">Tổng quan</button>
+      <button type="button" data-page="dashboard">Hôm nay</button>
+      <div class="mobile-more-group">Giải đấu</div>
+      <button type="button" data-page="tournaments">1. Tạo giải</button>
+      <button type="button" data-page="events">2. Nội dung</button>
+      <button type="button" data-page="registrations">3. Đăng ký</button>
+      <button type="button" data-page="bracket">4. Chia bảng</button>
+      <button type="button" data-page="schedule">5. Xếp lịch</button>
+      <button type="button" data-page="scores">6. Nhập điểm</button>
+      <button type="button" data-page="standings">7. Xếp hạng</button>
+      <div class="mobile-more-group">Vận động viên &amp; Website</div>
       <button type="button" data-page="players">Vận động viên</button>
-      <button type="button" data-page="tournaments">Giải đấu</button>
-      <button type="button" data-page="registrations">Đăng ký giải</button>
-      <button type="button" data-page="events">Nội dung thi đấu</button>
-      <button type="button" data-page="bracket">Chia bảng</button>
-      <button type="button" data-page="schedule">Lịch thi đấu</button>
-      <button type="button" data-page="scores">Nhập tỷ số</button>
-      <button type="button" data-page="standings">Bảng xếp hạng</button>
       <button type="button" data-page="videos">Video</button>
       <button type="button" data-page="pricing">Bảng giá</button>
-      <button type="button" data-page="import">Import dữ liệu</button>
-      <button type="button" onclick="exportAll()">Xuất CSV VĐV</button>
+      <div class="mobile-more-group">Công cụ</div>
+      <button type="button" data-page="import">Nhập danh sách</button>
+      <button type="button" onclick="exportAll()">Xuất danh sách (Excel)</button>
       <button type="button" onclick="logout()">Đăng xuất</button>
     </div>
   </div>
@@ -1155,7 +1327,7 @@ var _fsdb = firebase.firestore();
           <input class="form-input" id="p-amz-rating" type="number" step="0.5" min="2.0" max="5.5" placeholder="3.5">
         </div>
         <div class="form-group">
-          <label class="form-label">ELO</label>
+          <label class="form-label">Điểm phong độ (Elo)</label>
           <input class="form-input" id="p-elo" type="number" placeholder="1000">
         </div>
       </div>
@@ -1419,7 +1591,7 @@ function updateCounts2() {
   if (pCount) pCount.textContent = players.length;
   var s1 = document.getElementById('s-total'); if (s1) s1.textContent = players.length;
   var s2 = document.getElementById('s-tournaments'); if (s2) s2.textContent = tournaments.length;
-  var pending2 = registrations.filter(function(r) { return r.payment_status === 'pending'; }).length;
+  var pending2 = registrations.filter(function(r) { return r.payment_status !== 'paid' && r.status !== 'rejected' && r.status !== 'merged'; }).length;
   var s3 = document.getElementById('s-pending'); if (s3) s3.textContent = pending2;
   var eCount = document.getElementById('eventCount');
   if (eCount) { eCount.textContent = events.length; eCount.style.display = events.length ? '' : 'none'; }
@@ -2328,9 +2500,9 @@ function updateAutoPairStatus(evId) {
     html += '<div style="color:var(--green);font-weight:600;margin-bottom:6px;">✓ Đã lưu xong ' + _autoPairLastSavedInfo.pairCount + ' cặp gần nhất (batch ' + esc(_autoPairLastSavedInfo.batchId) + ').</div>';
   }
   html += '<strong>' + eligible.length + '</strong> VĐV hợp lệ để ghép cặp' + (eligible.length >= 2 ? ' (≈ ' + Math.floor(eligible.length / 2) + ' cặp' + (eligible.length % 2 ? ', 1 người chưa có cặp' : '') + ')' : '') + '.<br>';
-  html += 'Chưa xác nhận (chưa confirmed): ' + missingConfirmed + '<br>';
+  html += 'Chưa xác nhận: ' + missingConfirmed + '<br>';
   html += 'Chưa thanh toán: ' + missingPaid + '<br>';
-  html += 'Thiếu điểm trình (amz_rating): ' + missingRating + '<br>';
+  html += 'Thiếu điểm trình: ' + missingRating + '<br>';
   html += 'Thiếu giới tính: ' + missingGender;
   if (statusBox) statusBox.innerHTML = html;
   if (btn) btn.disabled = eligible.length < 2;
@@ -2390,7 +2562,7 @@ function previewAutoPairing() {
   currentAutoPairPreviewSeed = seed;
   currentAutoPairPreviewMode = mode;
   var previewBtn = document.getElementById('btn-autopair-preview');
-  if (previewBtn) previewBtn.textContent = 'Bốc lại preview';
+  if (previewBtn) previewBtn.textContent = 'Bốc lại';
   var repreviewNote = document.getElementById('autopair-repreview-note');
   if (repreviewNote) repreviewNote.style.display = 'block';
   var saveBtn = document.getElementById('btn-autopair-save');
@@ -2866,16 +3038,31 @@ function renderScores() {
           '<div class="score-meta">' + (schedInfo || 'Chưa xếp sân/giờ') + '</div>' +
         '</div>' +
         '<div class="score-inputs">' +
-          '<input class="score-input" type="number" id="sa-' + m.id + '" min="0" max="15" placeholder="0">' +
+          scoreSideHTML('sa-' + m.id, teamA) +
           '<span class="score-dash">—</span>' +
-          '<input class="score-input" type="number" id="sb-' + m.id + '" min="0" max="15" placeholder="0">' +
-          '<button class="btn btn-primary btn-sm" onclick="submitScore(' + jsArg(m.id) + ')">Lưu</button>' +
+          scoreSideHTML('sb-' + m.id, teamB) +
+          '<button class="btn btn-primary btn-sm score-save" onclick="submitScore(' + jsArg(m.id) + ')">Lưu điểm</button>' +
         '</div>' +
       '</div>';
     }
   });
   html += '</div></div>';
   document.getElementById('scores-container').innerHTML = html;
+}
+
+function scoreSideHTML(inputId, teamName) {
+  return '<span class="score-side">' +
+    '<button type="button" class="score-step" aria-label="Bớt 1 điểm ' + esc(teamName) + '" onclick="stepScore(' + jsArg(inputId) + ', -1)">−</button>' +
+    '<input class="score-input" type="number" inputmode="numeric" id="' + esc(inputId) + '" min="0" max="99" placeholder="0" aria-label="Điểm ' + esc(teamName) + '">' +
+    '<button type="button" class="score-step" aria-label="Thêm 1 điểm ' + esc(teamName) + '" onclick="stepScore(' + jsArg(inputId) + ', 1)">+</button>' +
+  '</span>';
+}
+
+function stepScore(inputId, delta) {
+  var el = document.getElementById(inputId);
+  if (!el) return;
+  var v = parseInt(el.value, 10) || 0;
+  el.value = Math.max(0, Math.min(99, v + delta));
 }
 
 function calcElo(rA, rB, resultA) {
@@ -4432,6 +4619,7 @@ function renderDashboard2() {
   });
   var el = document.getElementById('recent-players');
   if (el) el.innerHTML = html || '<tr><td colspan="4" style="text-align:center;padding:40px;color:var(--muted)">Chưa có VĐV</td></tr>';
+  renderToday();
   var s4 = document.getElementById('s-avg');
   if (s4) {
     var withElo = players.filter(function(p) { return p.elo_score; });
@@ -5187,19 +5375,19 @@ function updateSyncStatus(state, msg) {
 }
 
 function initSyncStatus() {
-  updateSyncStatus('ok', 'Sẵn sàng push lên GitHub qua server API');
+  updateSyncStatus('ok', 'Sẵn sàng — thay đổi video sẽ được đăng lên website');
 }
 
 function schedulePush() {
   if (_ghPushTimer) clearTimeout(_ghPushTimer);
-  updateSyncStatus('pending', 'Đợi 2s để gộp thay đổi...');
+  updateSyncStatus('pending', 'Đang gom thay đổi…');
   _ghPushTimer = setTimeout(function() { pushVideosToGitHub(); }, 2000);
 }
 
 async function pushVideosToGitHub() {
   if (_ghPushing) return false;
   _ghPushing = true;
-  updateSyncStatus('pending', 'Đang push lên GitHub...');
+  updateSyncStatus('pending', 'Đang đăng lên website…');
   try {
     var idToken = await _getFirebaseIdToken();
     var res = await fetch('/api/push-videos', {
@@ -5218,8 +5406,8 @@ async function pushVideosToGitHub() {
       throw new Error(err.error || res.status);
     }
     try { localStorage.removeItem(VIDEO_DB_KEY); } catch (e) {}
-    updateSyncStatus('ok', 'Đã push lên GitHub — web cập nhật trong ~30s');
-    toast('Đã push lên GitHub — Vercel đang deploy...');
+    updateSyncStatus('ok', 'Đã đăng — website cập nhật sau khoảng 30 giây');
+    toast('Đã đăng lên website (cập nhật sau khoảng 30 giây)');
     return true;
   } catch (err) {
     console.error('GitHub push error:', err);
@@ -5300,7 +5488,7 @@ async function exportDataToWeb() {
     console.error('Export error:', err);
     showToastError('Lỗi xuất dữ liệu: ' + err.message);
   } finally {
-    btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5"/><polyline points="5 12 12 5 19 12"/><line x1="5" y1="19" x2="19" y2="19"/></svg> Xuất dữ liệu lên web';
+    btn.disabled = false; btn.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19V5"/><polyline points="5 12 12 5 19 12"/><line x1="5" y1="19" x2="19" y2="19"/></svg> Đăng lên website';
   }
 }
 
@@ -6455,6 +6643,219 @@ document.addEventListener('click', function(e) {
   var id = thumb.getAttribute('data-ytid');
   if (id) window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(id), '_blank', 'noopener');
 });
+
+// === FRIENDLY UI: "Hôm nay", tournament steps, current tournament, mobile table cards ===
+function goPage(pg) {
+  var b = document.querySelector('.sidebar [data-page="' + pg + '"]') || document.querySelector('[data-page="' + pg + '"]');
+  if (b) b.click();
+  window.scrollTo(0, 0);
+}
+
+var currentTournamentId = '';
+var currentEventId = '';
+var TOUR_STEPS = [
+  { page: 'tournaments', label: 'Tạo giải' },
+  { page: 'events', label: 'Nội dung' },
+  { page: 'registrations', label: 'Đăng ký' },
+  { page: 'bracket', label: 'Chia bảng' },
+  { page: 'schedule', label: 'Xếp lịch' },
+  { page: 'scores', label: 'Nhập điểm' },
+  { page: 'standings', label: 'Xếp hạng' }
+];
+var PAGE_CONTEXT_SELECTS = {
+  bracket: ['bracket-tournament', 'bracket-event'],
+  schedule: ['schedule-tournament', 'schedule-event'],
+  scores: ['scores-tournament', 'scores-event'],
+  standings: ['standings-tournament', 'standings-event'],
+  events: ['filterEventTournament', null],
+  registrations: ['filterTournament', null]
+};
+
+function eventsOfTournament(tId) { return events.filter(function(e) { return e.tournament_id === tId; }); }
+function tourStepDone(index, tId, evId) {
+  var evIds = evId ? [evId] : eventsOfTournament(tId).map(function(e) { return e.id; });
+  var evMatches = matches.filter(function(m) { return evIds.indexOf(m.event_id) >= 0; });
+  var groupMatches = evMatches.filter(function(m) { return m.round_type === 'group'; });
+  switch (index) {
+    case 0: return !!tId;
+    case 1: return !!tId && eventsOfTournament(tId).length > 0;
+    case 2: return registrations.some(function(r) { return evIds.indexOf(r.event_id) >= 0 && r.status === 'confirmed'; });
+    case 3: return groups.some(function(g) { return evIds.indexOf(g.event_id) >= 0; });
+    case 4: return evMatches.length > 0 && evMatches.every(function(m) { return m.scheduled_time || m.status === 'completed'; });
+    case 5: return groupMatches.length > 0 && groupMatches.every(function(m) { return m.status === 'completed'; });
+    case 6: return evMatches.some(function(m) { return m.round_type === 'final' && m.status === 'completed'; });
+  }
+  return false;
+}
+
+function renderTourSteps() {
+  var t = tournaments.find(function(x) { return x.id === currentTournamentId; });
+  var ev = events.find(function(x) { return x.id === currentEventId; });
+  var activePage = (document.querySelector('.page.active') || {}).id || '';
+  document.querySelectorAll('[data-tour-steps]').forEach(function(wrap) {
+    var html = '<div class="tour-ctx">' + (t ? 'Đang làm: <strong>' + esc(t.name) + '</strong>' + (ev ? ' · ' + esc(ev.name) : '') : 'Chọn một giải để bắt đầu') + '</div>';
+    html += '<div class="tour-steps" role="list">';
+    TOUR_STEPS.forEach(function(st, i) {
+      var done = t && tourStepDone(i, t.id, ev && ev.tournament_id === t.id ? ev.id : '');
+      var current = activePage === 'page-' + st.page;
+      html += '<button type="button" role="listitem" class="tour-step' + (done ? ' done' : '') + (current ? ' current' : '') + '"' +
+        (current ? ' aria-current="step"' : '') + ' onclick="goPage(' + jsArg(st.page) + ')">' +
+        '<span class="n">' + (done && !current ? '✓' : (i + 1)) + '</span>' + st.label + '</button>';
+    });
+    wrap.innerHTML = html + '</div>';
+    var cur = wrap.querySelector('.tour-step.current');
+    if (cur) cur.parentNode.scrollLeft = cur.offsetLeft - cur.parentNode.offsetLeft - 16;
+  });
+}
+
+function rememberContextFrom(selectId, isEvent) {
+  var el = document.getElementById(selectId);
+  if (!el || !el.value) return;
+  if (isEvent) {
+    currentEventId = el.value;
+    var ev = events.find(function(e) { return e.id === el.value; });
+    if (ev) currentTournamentId = ev.tournament_id;
+  } else {
+    if (currentTournamentId !== el.value) currentEventId = '';
+    currentTournamentId = el.value;
+  }
+  renderTourSteps();
+  renderToday();
+}
+
+function activeTournament() {
+  return tournaments.find(function(t) { return t.id === currentTournamentId; }) ||
+    tournaments.filter(function(t) { return ['completed', 'closed', 'draft'].indexOf(String(t.status || '').toLowerCase()) < 0; })
+      .sort(function(a, b) { return String(b.start_date || '').localeCompare(String(a.start_date || '')); })[0];
+}
+function hasOption(sel, value) { return Array.prototype.some.call(sel.options, function(o) { return o.value === value; }); }
+function prefillPageContext(page) {
+  var ids = PAGE_CONTEXT_SELECTS[page];
+  if (!ids) return;
+  var tSel = document.getElementById(ids[0]);
+  var tId = (activeTournament() || {}).id;
+  if (tSel && !tSel.value && tId && hasOption(tSel, tId)) {
+    tSel.value = tId;
+    tSel.dispatchEvent(new Event('change'));
+  }
+  var eSel = ids[1] && document.getElementById(ids[1]);
+  if (eSel && !eSel.value) {
+    var choices = Array.prototype.filter.call(eSel.options, function(o) { return o.value; });
+    var pick = currentEventId && hasOption(eSel, currentEventId) ? currentEventId : (choices.length === 1 ? choices[0].value : '');
+    if (!pick) return;
+    eSel.value = pick;
+    eSel.dispatchEvent(new Event('change'));
+  }
+}
+
+(function initTournamentSteps() {
+  TOUR_STEPS.forEach(function(st) {
+    var page = document.getElementById('page-' + st.page);
+    if (!page) return;
+    var header = page.querySelector('.page-header');
+    var wrap = document.createElement('div');
+    wrap.className = 'tour-steps-wrap';
+    wrap.setAttribute('data-tour-steps', '');
+    if (header && header.nextSibling) page.insertBefore(wrap, header.nextSibling); else page.insertBefore(wrap, page.firstChild);
+  });
+  Object.keys(PAGE_CONTEXT_SELECTS).forEach(function(page) {
+    var ids = PAGE_CONTEXT_SELECTS[page];
+    var tSel = document.getElementById(ids[0]);
+    if (tSel) tSel.addEventListener('change', function() { rememberContextFrom(ids[0], false); });
+    var eSel = ids[1] && document.getElementById(ids[1]);
+    if (eSel) eSel.addEventListener('change', function() { rememberContextFrom(ids[1], true); });
+  });
+  document.querySelectorAll('[data-page]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var pg = btn.dataset.page;
+      setTimeout(function() {
+        prefillPageContext(pg);
+        renderTourSteps();
+        if (pg === 'dashboard') renderToday();
+      }, 0);
+    });
+  });
+})();
+
+// Wide tables -> stacked cards on phones: label every cell with its column header.
+function labelTableCells(table) {
+  var heads = Array.prototype.map.call(table.querySelectorAll('thead th'), function(th) { return th.textContent.trim(); });
+  table.querySelectorAll('tbody tr').forEach(function(tr) {
+    Array.prototype.forEach.call(tr.children, function(td, i) {
+      if (!td.hasAttribute('data-label')) td.setAttribute('data-label', heads[i] || '');
+    });
+  });
+}
+(function initTableCards() {
+  ['recent-players', 'players-table', 'tournaments-table', 'regs-table', 'events-table', 'elo-table'].forEach(function(id) {
+    var tbody = document.getElementById(id);
+    if (!tbody) return;
+    var table = tbody.closest('table');
+    table.classList.add('table-cards');
+    labelTableCells(table);
+    new MutationObserver(function() { labelTableCells(table); }).observe(tbody, { childList: true });
+  });
+})();
+
+// "Hôm nay": greeting, running tournament, things that need attention, shortcuts.
+function renderToday() {
+  var el = document.getElementById('today-panel');
+  if (!el) return;
+  var now = new Date();
+  var h = now.getHours();
+  var hello = h < 11 ? 'Chào buổi sáng' : h < 14 ? 'Chào buổi trưa' : h < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
+  var dateStr = now.toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' });
+  var title = document.getElementById('today-title');
+  if (title) title.textContent = hello + '!';
+
+  var running = activeTournament();
+  var tourHtml;
+  if (running) {
+    var evIds = eventsOfTournament(running.id).map(function(e) { return e.id; });
+    var evMatches = matches.filter(function(m) { return evIds.indexOf(m.event_id) >= 0; });
+    var waiting = evMatches.filter(function(m) { return m.status !== 'completed' && m.team_a_id && m.team_b_id; }).length;
+    var doneCount = evMatches.filter(function(m) { return m.status === 'completed'; }).length;
+    var stepIndex = 0;
+    for (var i = 0; i < TOUR_STEPS.length; i++) { if (tourStepDone(i, running.id, '')) stepIndex = i + 1; }
+    var next = TOUR_STEPS[Math.min(stepIndex, TOUR_STEPS.length - 1)];
+    tourHtml = '<div class="today-card"><div class="muted">Giải đang làm</div><h2>' + esc(running.name) + '</h2>' +
+      (evMatches.length
+        ? '<div style="display:flex;gap:24px;margin-top:12px;"><div><div class="today-big">' + waiting + '</div><div class="muted">trận chờ nhập điểm</div></div>' +
+          '<div><div class="today-big">' + doneCount + '</div><div class="muted">trận đã xong</div></div></div>'
+        : '<p class="muted" style="margin-top:8px;">Chưa có trận nào. Bước tiếp theo: <strong>' + esc(next.label) + '</strong>.</p>') +
+      '<div class="today-actions">' +
+        (waiting ? '<button class="btn btn-primary" onclick="currentTournamentId=' + jsArg(running.id) + ';goPage(\'scores\')">Nhập điểm</button>' : '') +
+        '<button class="btn btn-outline" onclick="currentTournamentId=' + jsArg(running.id) + ';goPage(' + jsArg(next.page) + ')">' + (stepIndex >= TOUR_STEPS.length ? 'Xem xếp hạng' : 'Tiếp: ' + esc(next.label)) + '</button>' +
+      '</div></div>';
+  } else {
+    tourHtml = '<div class="today-card"><div class="muted">Giải đấu</div><h2>Chưa có giải nào đang mở</h2>' +
+      '<p class="muted" style="margin-top:6px;">Tạo giải mới để bắt đầu nhận đăng ký.</p>' +
+      '<div class="today-actions"><button class="btn btn-primary" onclick="goPage(\'tournaments\');openTournamentModal()">+ Tạo giải</button></div></div>';
+  }
+
+  var waitingRegs = registrations.filter(function(r) { return r.status === 'pending'; }).length;
+  var unpaid = registrations.filter(function(r) { return r.payment_status !== 'paid' && r.status !== 'rejected' && r.status !== 'merged'; }).length;
+  var pendingVideos = (typeof videoData !== 'undefined' && videoData && videoData.videos)
+    ? videoData.videos.filter(function(v) { return v.status === 'pending'; }).length : 0;
+  var todos = [
+    { n: waitingRegs, label: 'đăng ký chờ duyệt', page: 'registrations' },
+    { n: unpaid, label: 'đăng ký chưa thanh toán', page: 'registrations' },
+    { n: pendingVideos, label: 'video chờ duyệt', page: 'videos' }
+  ].filter(function(t) { return t.n > 0; });
+  var todoHtml = '<div class="today-card"><div class="muted">Cần xử lý</div><ul class="todo-list">' +
+    (todos.length
+      ? todos.map(function(t) { return '<li><span><span class="count">' + t.n + '</span>' + t.label + '</span><button class="btn btn-outline btn-sm" onclick="goPage(' + jsArg(t.page) + ')">Xem</button></li>'; }).join('')
+      : '<li class="ok">✓ Mọi thứ đã gọn gàng</li>') +
+    '</ul></div>';
+
+  el.innerHTML = '<p class="muted" style="margin:-12px 0 16px;color:var(--muted);">' + esc(dateStr.charAt(0).toUpperCase() + dateStr.slice(1)) + '</p>' +
+    '<div class="today-grid">' + tourHtml + todoHtml + '</div>' +
+    '<div class="shortcut-row">' +
+      '<button class="btn btn-outline" onclick="goPage(\'players\');openPlayerModal()">+ Thêm VĐV</button>' +
+      '<button class="btn btn-outline" onclick="goPage(\'tournaments\');openTournamentModal()">+ Tạo giải</button>' +
+      '<button class="btn btn-outline" onclick="goPage(\'registrations\')">Duyệt đăng ký</button>' +
+    '</div>';
+}
 
 // Init
 updateCounts(); renderDashboard();
