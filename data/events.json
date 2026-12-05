@@ -1,4 +1,19 @@
 {
-  "lastUpdated": "2026-12-04T09:07:13.311Z",
-  "events": []
+  "lastUpdated": "2026-12-05T02:26:52.044Z",
+  "events": [
+    {
+      "id": "UCyCsocyNEdBrED8615W",
+      "name": "AMZ CHÀO NĂM MỚI 2027",
+      "date": "2026-12-27",
+      "status": "open",
+      "venue": "Sân AMZ Pickleball",
+      "court_count": 8,
+      "description": "Sẽ được cập nhật và thôbg báo sớm nhất!",
+      "note": "Sẽ được cập nhật và thôbg báo sớm nhất!",
+      "levels": "",
+      "type": "Giải đấu",
+      "maxTeams": 0,
+      "image": ""
+    }
+  ]
 }
