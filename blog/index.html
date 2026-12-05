@@ -17,7 +17,7 @@
   <link rel="icon" href="../logo.jpg?v=2" type="image/jpeg" sizes="any">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.onload=null;this.media='all'">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet" media="print" data-async-css>
   <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet"></noscript>
   <script type="application/ld+json">
   {"@context":"https://schema.org","@type":"SportsActivityLocation","name":"AMZ Pickle Ball Club","url":"https://amzpickleball.vn","address":{"@type":"PostalAddress","streetAddress":"179 Thống Nhất, Phường Vũng Tàu","addressLocality":"TP. Hồ Chí Minh","addressCountry":"VN"},"telephone":"0914859927","openingHours":["Mo-Fr 05:00-22:00","Sa-Su 05:00-23:00"],"sameAs":["https://www.facebook.com/p/AMZ-Pickle-Ball-Club-61574575574795/","https://www.tiktok.com/@amzpickleball.vt"]}
@@ -498,16 +498,6 @@
     </div>
   </footer>
 
-  <script>
-    const observer = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('visible');
-          observer.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.1, rootMargin: '0px 0px -40px 0px' });
-    document.querySelectorAll('.reveal').forEach(el => observer.observe(el));
-  </script>
+  <script src="/js/blog.js"></script>
 </body>
 </html>
