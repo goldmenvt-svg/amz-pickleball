@@ -726,6 +726,8 @@
               level: level,
               partner_name: isDoubles ? partner.slice(0, 99) : '',
               note: regNote.slice(0, 1000),
+              player_photo: playerPhoto || '',
+              partner_photo: isDoubles ? (partnerPhoto || '') : '',
               status: 'pending',
               source: 'homepage',
               created_at: new Date().toISOString()

@@ -2448,11 +2448,12 @@ function renderWebRegistrations(filterTId) {
     list.forEach(function(w) {
       var ev = events.find(function(e) { return e.id === w.event_id; });
       html += '<tr>' +
-        '<td><strong>' + esc(w.player_name) + '</strong>' + (w.player_email ? '<div style="font-size:12px;color:var(--muted)">' + esc(w.player_email) + '</div>' : '') +
-          (w.note ? '<div style="font-size:12px;color:var(--muted)">Ghi chú: ' + esc(w.note) + '</div>' : '') + '</td>' +
+        '<td><div style="display:flex;gap:10px;align-items:flex-start">' + webRegPhotoHtml(w.player_photo, 'Ảnh ' + (w.player_name || 'VĐV')) +
+          '<div><strong>' + esc(w.player_name) + '</strong>' + (w.player_email ? '<div style="font-size:12px;color:var(--muted)">' + esc(w.player_email) + '</div>' : '') +
+          (w.note ? '<div style="font-size:12px;color:var(--muted)">Ghi chú: ' + esc(w.note) + '</div>' : '') + '</div></div></td>' +
         '<td>' + esc(w.player_phone) + '</td>' +
         '<td style="font-size:12px;color:var(--muted)">' + esc(ev ? ev.name : (w.event_name || '?')) + (ev ? '' : ' <span class="badge badge-red">Không còn nội dung</span>') + '</td>' +
-        '<td>' + esc(w.partner_name || '—') + '</td>' +
+        '<td><div style="display:flex;gap:10px;align-items:center">' + webRegPhotoHtml(w.partner_photo, 'Ảnh ' + (w.partner_name || 'đồng đội')) + '<span>' + esc(w.partner_name || '—') + '</span></div></td>' +
         '<td>' + esc(w.level || '—') + '</td>' +
         '<td style="font-size:12px;color:var(--muted)">' + esc(w.created_at ? formatDateDMY(String(w.created_at).substring(0,10)) : '—') + '</td>' +
         '<td class="actions-cell" style="white-space:nowrap">' +
@@ -2463,6 +2464,12 @@ function renderWebRegistrations(filterTId) {
   }
   var tbl = document.getElementById('web-regs-table');
   if (tbl) tbl.innerHTML = html;
+}
+
+function webRegPhotoHtml(src, alt) {
+  if (typeof src !== 'string' || !/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(src)) return '';
+  return '<img src="' + esc(src) + '" alt="' + esc(alt) + '" width="56" height="56" loading="lazy" ' +
+    'style="width:56px;height:56px;border-radius:6px;object-fit:cover;flex-shrink:0">';
 }
 
 function webRegGender(ev) {
@@ -2523,8 +2530,16 @@ async function approveWebReg(webId) {
       return ref.id;
     }
     var selfRating = parseFloat(w.level) || null;
-    var p1Id = p1 ? p1.id : addNewPlayer(String(w.player_name).trim(), { phone: phone, email: w.player_email || '', note: '' }, selfRating);
-    var p2Id = p2 ? p2.id : (partnerName ? addNewPlayer(partnerName, { phone: '', email: '', note: '' }, null) : null);
+    var p1Photo = webRegPhotoHtml(w.player_photo, '') ? w.player_photo : '';
+    var p2Photo = webRegPhotoHtml(w.partner_photo, '') ? w.partner_photo : '';
+    var p1Contact = { phone: phone, email: w.player_email || '', note: '' };
+    var p2Contact = { phone: '', email: '', note: '' };
+    if (_contactsAvailable && p1Photo) p1Contact.photo = p1Photo;
+    if (_contactsAvailable && p2Photo) p2Contact.photo = p2Photo;
+    var p1Id = p1 ? p1.id : addNewPlayer(String(w.player_name).trim(), p1Contact, selfRating);
+    var p2Id = p2 ? p2.id : (partnerName ? addNewPlayer(partnerName, p2Contact, null) : null);
+    if (_contactsAvailable && p1 && p1Photo) batch.set(_fsdb.collection('player_contacts').doc(p1.id), { photo: p1Photo }, { merge: true });
+    if (_contactsAvailable && p2 && p2Photo) batch.set(_fsdb.collection('player_contacts').doc(p2.id), { photo: p2Photo }, { merge: true });
     var regRef = _fsdb.collection('registrations').doc();
     batch.set(regRef, {
       event_id: ev.id, player_1_id: p1Id, player_2_id: p2Id,
