@@ -37,12 +37,19 @@ service cloud.firestore {
       return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= max);
     }
 
+    // Ảnh VĐV đã được trang chủ cắt/nén 200x200 JPEG (~10–20 KB base64).
+    function optPhoto(d, k) {
+      return !(k in d) || d[k] == null
+          || (d[k] is string && d[k].size() < 120000 && d[k].matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'));
+    }
+
     function isValidWebRegistration() {
       let d = request.resource.data;
       return d.keys().hasOnly([
                'tournament_id','tournament_name','event_id','event_name',
                'player_name','player_phone','player_email','level',
-               'partner_name','note','status','source','created_at'
+               'partner_name','note','status','source','created_at',
+               'player_photo','partner_photo'
              ])
           && d.event_id is string && d.event_id.size() > 0 && d.event_id.size() < 200
           && d.event_name is string && d.event_name.size() > 0 && d.event_name.size() < 200
@@ -56,7 +63,9 @@ service cloud.firestore {
           && optStr(d, 'player_email', 150)
           && optStr(d, 'level', 20)
           && optStr(d, 'partner_name', 100)
-          && optStr(d, 'note', 1000);
+          && optStr(d, 'note', 1000)
+          && optPhoto(d, 'player_photo')
+          && optPhoto(d, 'partner_photo');
     }
 
     match /videos/{videoId} {
