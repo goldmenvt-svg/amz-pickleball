@@ -731,6 +731,15 @@ var _fsdb = firebase.firestore();
           <button class="btn btn-primary" onclick="openReg2Modal()">+ Đăng ký</button>
         </div>
       </div>
+      <div class="card" id="webRegsCard" style="margin-bottom:16px;">
+        <div class="card-header"><h3>Đơn từ website (chờ duyệt) <span class="badge badge-orange" id="webRegCount">0</span></h3></div>
+        <div class="card-body">
+          <table>
+            <thead><tr><th>VĐV</th><th>SĐT</th><th>Nội dung</th><th>Đồng đội</th><th>Trình độ</th><th>Ngày gửi</th><th><span class="visually-hidden">Thao tác</span></th></tr></thead>
+            <tbody id="web-regs-table"></tbody>
+          </table>
+        </div>
+      </div>
       <div class="card">
         <div class="card-body">
           <table>
@@ -1586,6 +1595,7 @@ async function loadAll() {
       _fsdb.collection('matches').get()
     ]);
     var contactsById = await loadPlayerContacts();
+    await loadWebRegistrations();
     // Legacy public docs may still carry contact fields until the one-time migration runs;
     // values from the admin-only player_contacts collection win.
     players       = snaps[0].docs.map(function(d) { return Object.assign({id:d.id}, d.data(), contactsById[d.id] || {}); });
@@ -2410,6 +2420,146 @@ function renderRegistrations2() {
   }
   var tbl = document.getElementById('regs-table');
   if (tbl) tbl.innerHTML = html;
+  renderWebRegistrations(filterTId);
+}
+
+// === ĐƠN ĐĂNG KÝ TỪ WEBSITE (web_registrations) ===
+var webRegistrations = [];
+async function loadWebRegistrations() {
+  try {
+    var snap = await _fsdb.collection('web_registrations').get();
+    webRegistrations = snap.docs.map(function(d) { return Object.assign({id:d.id}, d.data()); });
+  } catch (e) {
+    webRegistrations = [];
+    console.warn('web_registrations unavailable (firestore.rules not updated yet):', e && e.code);
+  }
+}
+
+function renderWebRegistrations(filterTId) {
+  var list = webRegistrations.filter(function(w) {
+    return w.status === 'pending' && (!filterTId || w.tournament_id === filterTId);
+  }).sort(function(a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); });
+  var countEl = document.getElementById('webRegCount');
+  if (countEl) countEl.textContent = list.length;
+  var html = '';
+  if (!list.length) {
+    html = '<tr><td colspan="7" style="text-align:center;padding:16px;color:var(--muted)">Không có đơn mới từ website</td></tr>';
+  } else {
+    list.forEach(function(w) {
+      var ev = events.find(function(e) { return e.id === w.event_id; });
+      html += '<tr>' +
+        '<td><strong>' + esc(w.player_name) + '</strong>' + (w.player_email ? '<div style="font-size:12px;color:var(--muted)">' + esc(w.player_email) + '</div>' : '') +
+          (w.note ? '<div style="font-size:12px;color:var(--muted)">Ghi chú: ' + esc(w.note) + '</div>' : '') + '</td>' +
+        '<td>' + esc(w.player_phone) + '</td>' +
+        '<td style="font-size:12px;color:var(--muted)">' + esc(ev ? ev.name : (w.event_name || '?')) + (ev ? '' : ' <span class="badge badge-red">Không còn nội dung</span>') + '</td>' +
+        '<td>' + esc(w.partner_name || '—') + '</td>' +
+        '<td>' + esc(w.level || '—') + '</td>' +
+        '<td style="font-size:12px;color:var(--muted)">' + esc(w.created_at ? formatDateDMY(String(w.created_at).substring(0,10)) : '—') + '</td>' +
+        '<td class="actions-cell" style="white-space:nowrap">' +
+          '<button class="btn btn-sm" style="background:var(--green-btn);color:#fff;" onclick="approveWebReg(' + jsArg(w.id) + ')">✓ Duyệt</button> ' +
+          '<button class="btn btn-sm" style="background:var(--red-btn);color:#fff;" onclick="rejectWebReg(' + jsArg(w.id) + ')">Từ chối</button>' +
+        '</td></tr>';
+    });
+  }
+  var tbl = document.getElementById('web-regs-table');
+  if (tbl) tbl.innerHTML = html;
+}
+
+function webRegGender(ev) {
+  if (!ev) return '';
+  if (ev.event_type === 'mens_doubles' || ev.event_type === 'mens_singles') return 'male';
+  if (ev.event_type === 'womens_doubles' || ev.event_type === 'womens_singles') return 'female';
+  return '';
+}
+
+function findPlayerByName(name) {
+  var key = String(name || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  if (!key) return null;
+  return players.find(function(p) { return String(p.full_name || p.name || '').trim().replace(/\s+/g, ' ').toLowerCase() === key; }) || null;
+}
+
+async function approveWebReg(webId) {
+  var w = webRegistrations.find(function(x) { return x.id === webId; });
+  if (!w) return;
+  var ev = events.find(function(e) { return e.id === w.event_id; });
+  if (!ev) { alert('Nội dung "' + (w.event_name || '?') + '" không còn trong hệ thống. Hãy từ chối đơn này hoặc thêm đăng ký bằng tay.'); return; }
+  var phone = normalizePhone(w.player_phone);
+  var p1 = phone ? players.find(function(p) { return p.phone && normalizePhone(p.phone) === phone; }) : null;
+  var partnerName = String(w.partner_name || '').trim();
+  var p2 = partnerName ? findPlayerByName(partnerName) : null;
+  if (p1 && p2 && p1.id === p2.id) p2 = null;
+
+  var ids = [p1 && p1.id, p2 && p2.id].filter(Boolean);
+  var conflict = registrations.find(function(r) {
+    return r.event_id === ev.id && r.status !== 'rejected' && r.status !== 'merged' &&
+      ids.some(function(pid) { return r.player_1_id === pid || r.player_2_id === pid; });
+  });
+  if (conflict) {
+    alert('Không thể duyệt — đã có đăng ký "' + getTeamName(conflict.id) + '" trong nội dung ' + ev.name + '.\nHãy kiểm tra danh sách đăng ký bên dưới, rồi từ chối đơn trùng này.');
+    return;
+  }
+
+  var msg = 'Duyệt đơn vào nội dung: ' + ev.name + '\n\n' +
+    'VĐV: ' + w.player_name + (p1 ? ' (dùng VĐV đã có: ' + (p1.full_name || p1.name) + ')' : ' (tạo VĐV mới)') + '\n' +
+    (partnerName ? 'Đồng đội: ' + partnerName + (p2 ? ' (dùng VĐV đã có)' : ' (tạo VĐV mới, chưa có SĐT)') + '\n' : '') +
+    '\nĐăng ký sẽ ở trạng thái Chờ xử lý / Chưa thanh toán. Tiếp tục?';
+  if (!confirm(msg)) return;
+
+  showLoading(true);
+  try {
+    var nowIso = new Date().toISOString();
+    var batch = _fsdb.batch();
+    var gender = webRegGender(ev);
+    function addNewPlayer(fullName, contact, selfRating) {
+      var ref = _fsdb.collection('players').doc();
+      var pub = { full_name: fullName, gender: gender, amz_rating: null, self_rating: selfRating, club: '',
+        elo_score: 1000, source: 'web', created_at: nowIso };
+      if (_contactsAvailable) {
+        batch.set(ref, pub);
+        batch.set(_fsdb.collection('player_contacts').doc(ref.id), contact);
+      } else {
+        batch.set(ref, Object.assign(pub, contact));
+      }
+      return ref.id;
+    }
+    var selfRating = parseFloat(w.level) || null;
+    var p1Id = p1 ? p1.id : addNewPlayer(String(w.player_name).trim(), { phone: phone, email: w.player_email || '', note: '' }, selfRating);
+    var p2Id = p2 ? p2.id : (partnerName ? addNewPlayer(partnerName, { phone: '', email: '', note: '' }, null) : null);
+    var regRef = _fsdb.collection('registrations').doc();
+    batch.set(regRef, {
+      event_id: ev.id, player_1_id: p1Id, player_2_id: p2Id,
+      status: 'pending', payment_status: 'pending', checkin_status: 'pending', seed_number: null,
+      source: 'web', web_registration_id: w.id, note: w.note || '', created_at: w.created_at || nowIso
+    });
+    batch.update(_fsdb.collection('web_registrations').doc(w.id), { status: 'approved', registration_id: regRef.id, reviewed_at: nowIso });
+    await batch.commit();
+    toast('Đã duyệt đơn của ' + w.player_name);
+    await loadAll();
+  } catch (e) {
+    console.error('approveWebReg error:', e);
+    showToastError('Không duyệt được đơn: ' + e.message);
+  } finally {
+    showLoading(false);
+  }
+}
+
+async function rejectWebReg(webId) {
+  var w = webRegistrations.find(function(x) { return x.id === webId; });
+  if (!w) return;
+  if (!confirm('Từ chối đơn của ' + w.player_name + ' (' + (w.event_name || '') + ')?\nĐơn sẽ không được đưa vào danh sách đăng ký.')) return;
+  showLoading(true);
+  try {
+    var nowIso = new Date().toISOString();
+    await _fsdb.collection('web_registrations').doc(w.id).update({ status: 'rejected', reviewed_at: nowIso });
+    w.status = 'rejected'; w.reviewed_at = nowIso;
+    renderRegistrations2();
+    toast('Đã từ chối đơn');
+  } catch (e) {
+    console.error('rejectWebReg error:', e);
+    showToastError('Không cập nhật được đơn: ' + e.message);
+  } finally {
+    showLoading(false);
+  }
 }
 
 // === BRACKET GENERATOR ===

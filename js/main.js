@@ -466,9 +466,11 @@
       }
       catSelect.addEventListener('change', syncPartner);
 
-      var DEFAULT_CATEGORIES = Array.prototype.map.call(catSelect.options, function(o) { return o.value; });
-      var FIRESTORE_QUERY_URL = 'https://firestore.googleapis.com/v1/projects/amz-pickleball/databases/(default)/documents:runQuery';
+      var DEFAULT_CATEGORIES = Array.prototype.map.call(catSelect.options, function(o) { return { id: '', name: o.value }; });
+      var FIRESTORE_DOCS_URL = 'https://firestore.googleapis.com/v1/projects/amz-pickleball/databases/(default)/documents';
+      var FIRESTORE_QUERY_URL = FIRESTORE_DOCS_URL + ':runQuery';
       var catRequest = 0;
+      var currentTournamentId = '';
 
       function setCategories(names, placeholder) {
         catSelect.innerHTML = '';
@@ -479,7 +481,8 @@
         }
         names.forEach(function(n) {
           var o = document.createElement('option');
-          o.value = n; o.textContent = n;
+          o.value = n.name; o.textContent = n.name;
+          o.dataset.eventId = n.id;
           catSelect.appendChild(o);
         });
         catSelect.disabled = !names.length;
@@ -507,9 +510,11 @@
           var rows = await res.json();
           return rows
             .filter(function(r) { return r.document && r.document.fields && r.document.fields.name; })
-            .map(function(r) { return String(r.document.fields.name.stringValue || '').trim(); })
-            .filter(Boolean)
-            .sort(function(a, b) { return a.localeCompare(b, 'vi'); });
+            .map(function(r) {
+              return { id: r.document.name.split('/').pop(), name: String(r.document.fields.name.stringValue || '').trim() };
+            })
+            .filter(function(c) { return c.name; })
+            .sort(function(a, b) { return a.name.localeCompare(b.name, 'vi'); });
         } finally {
           clearTimeout(timer);
         }
@@ -517,6 +522,7 @@
 
       async function loadCategories(tournamentId) {
         var reqId = ++catRequest;
+        currentTournamentId = tournamentId;
         if (!tournamentId) { setCategories(DEFAULT_CATEGORIES); return; }
         setCategories([], 'Đang tải nội dung…');
         var names;
@@ -529,6 +535,26 @@
         if (names === null) setCategories(DEFAULT_CATEGORIES);
         else if (!names.length) setCategories([], 'Giải chưa mở nội dung nào');
         else setCategories(names);
+      }
+
+      async function saveWebRegistration(data) {
+        var fields = {};
+        Object.keys(data).forEach(function(k) {
+          if (data[k] != null && data[k] !== '') fields[k] = { stringValue: String(data[k]) };
+        });
+        var ctrl = new AbortController();
+        var timer = setTimeout(function() { ctrl.abort(); }, 8000);
+        try {
+          var res = await fetch(FIRESTORE_DOCS_URL + '/web_registrations', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal,
+            body: JSON.stringify({ fields: fields })
+          });
+          if (!res.ok) throw new Error('Firestore HTTP ' + res.status);
+        } finally {
+          clearTimeout(timer);
+        }
       }
 
       window.openRegModal = function(btn) {
@@ -683,6 +709,30 @@
             regErrEl.hidden = false;
           }
           return;
+        }
+
+        var selectedOpt = catSelect.options[catSelect.selectedIndex];
+        var selectedEventId = selectedOpt ? (selectedOpt.dataset.eventId || '') : '';
+        if (selectedEventId) {
+          try {
+            await saveWebRegistration({
+              tournament_id: currentTournamentId,
+              tournament_name: eventName,
+              event_id: selectedEventId,
+              event_name: category,
+              player_name: name.slice(0, 99),
+              player_phone: phone.replace(/\s/g, '').slice(0, 19),
+              player_email: email.slice(0, 150),
+              level: level,
+              partner_name: isDoubles ? partner.slice(0, 99) : '',
+              note: regNote.slice(0, 1000),
+              status: 'pending',
+              source: 'homepage',
+              created_at: new Date().toISOString()
+            });
+          } catch (err) {
+            console.error('Web registration save error:', err);
+          }
         }
 
         try {
