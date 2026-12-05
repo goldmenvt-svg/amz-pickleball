@@ -1095,7 +1095,7 @@ test('27b. settings.json has exactly 19 deny + 27 ask + correct hooks block', ()
   const parsed = JSON.parse(raw);
   assert.equal(parsed.permissions.deny.length, 19, 'deny count must remain 19');
   assert.equal(parsed.permissions.ask.length, 27, 'ask count must remain 27');
-  assert.ok(parsed.mcpServers && parsed.mcpServers.gmail, 'gmail MCP block must still exist');
+  assert.ok(!('mcpServers' in parsed), 'must not declare project MCP servers (third-party gmail MCP removed)');
   assert.ok(!('allow' in parsed.permissions), 'must not add permissions.allow');
   assert.ok(!('defaultMode' in parsed.permissions), 'must not add permissions.defaultMode');
   assert.ok(!('disableBypassPermissionsMode' in parsed.permissions), 'must not add disableBypassPermissionsMode');
