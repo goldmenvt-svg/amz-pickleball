@@ -461,9 +461,75 @@
       var partnerWrap = document.getElementById('regPartnerWrap');
       if (!overlay || !form) return;
 
-      catSelect.addEventListener('change', function() {
-        partnerWrap.style.display = this.value.startsWith('Đôi') ? 'block' : 'none';
-      });
+      function syncPartner() {
+        partnerWrap.style.display = catSelect.value.startsWith('Đôi') ? 'block' : 'none';
+      }
+      catSelect.addEventListener('change', syncPartner);
+
+      var DEFAULT_CATEGORIES = Array.prototype.map.call(catSelect.options, function(o) { return o.value; });
+      var FIRESTORE_QUERY_URL = 'https://firestore.googleapis.com/v1/projects/amz-pickleball/databases/(default)/documents:runQuery';
+      var catRequest = 0;
+
+      function setCategories(names, placeholder) {
+        catSelect.innerHTML = '';
+        if (placeholder) {
+          var p = document.createElement('option');
+          p.value = ''; p.textContent = placeholder;
+          catSelect.appendChild(p);
+        }
+        names.forEach(function(n) {
+          var o = document.createElement('option');
+          o.value = n; o.textContent = n;
+          catSelect.appendChild(o);
+        });
+        catSelect.disabled = !names.length;
+        document.getElementById('regSubmitBtn').disabled = !names.length;
+        syncPartner();
+      }
+
+      async function fetchOpenCategories(tournamentId) {
+        var ctrl = new AbortController();
+        var timer = setTimeout(function() { ctrl.abort(); }, 6000);
+        try {
+          var res = await fetch(FIRESTORE_QUERY_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: ctrl.signal,
+            body: JSON.stringify({ structuredQuery: {
+              from: [{ collectionId: 'events' }],
+              where: { compositeFilter: { op: 'AND', filters: [
+                { fieldFilter: { field: { fieldPath: 'tournament_id' }, op: 'EQUAL', value: { stringValue: tournamentId } } },
+                { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'open' } } }
+              ] } }
+            } })
+          });
+          if (!res.ok) throw new Error('Firestore HTTP ' + res.status);
+          var rows = await res.json();
+          return rows
+            .filter(function(r) { return r.document && r.document.fields && r.document.fields.name; })
+            .map(function(r) { return String(r.document.fields.name.stringValue || '').trim(); })
+            .filter(Boolean)
+            .sort(function(a, b) { return a.localeCompare(b, 'vi'); });
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+
+      async function loadCategories(tournamentId) {
+        var reqId = ++catRequest;
+        if (!tournamentId) { setCategories(DEFAULT_CATEGORIES); return; }
+        setCategories([], 'Đang tải nội dung…');
+        var names;
+        try {
+          names = await fetchOpenCategories(tournamentId);
+        } catch (e) {
+          names = null;
+        }
+        if (reqId !== catRequest) return;
+        if (names === null) setCategories(DEFAULT_CATEGORIES);
+        else if (!names.length) setCategories([], 'Giải chưa mở nội dung nào');
+        else setCategories(names);
+      }
 
       window.openRegModal = function(btn) {
         var item = btn.closest('.event-card') || btn.closest('.event-item') || btn;
@@ -475,6 +541,7 @@
         successWrap.style.display = 'none';
         form.reset();
         partnerWrap.style.display = 'none';
+        loadCategories(item.dataset.eventId || btn.dataset.eventId || '');
         document.getElementById('photoPreview').style.display = 'none';
         document.getElementById('photoPlaceholder').style.display = 'block';
         document.getElementById('photoError').style.display = 'none';
@@ -715,7 +782,7 @@
           var delay = i > 0 ? ' reveal-delay-' + Math.min(i, 3) : '';
           var img = t.image || 'images/su-kien/giai-amz-cup-lan-1.jpg';
 
-          html += '<article class="event-card reveal' + delay + '" data-event-name="' + (t.name || '').replace(/"/g, '&quot;') + '" data-event-type="' + escapeHTML(t.type || '') + '" data-event-date="' + (t.date || '') + '" data-max-slots="' + (t.maxTeams || 0) + '">' +
+          html += '<article class="event-card reveal' + delay + '" data-event-name="' + (t.name || '').replace(/"/g, '&quot;') + '" data-event-id="' + escapeHTML(t.id || '') + '" data-event-type="' + escapeHTML(t.type || '') + '" data-event-date="' + (t.date || '') + '" data-max-slots="' + (t.maxTeams || 0) + '">' +
             '<div class="event-card-img">' +
             '<img src="' + escapeHTML(img) + '" alt="' + escapeHTML(t.name || 'Giải đấu AMZ') + '" loading="lazy">' +
             '<span class="event-card-badge ' + badgeClass + '">' + escapeHTML(badgeText) + '</span>' +
@@ -1500,6 +1567,7 @@
         if (regBtn) {
           regBtn.hidden = false;
           regBtn.dataset.eventName = evt.name;
+          regBtn.dataset.eventId = evt.id || '';
           regBtn.dataset.eventType = evt.type || '';
           regBtn.dataset.eventDate = evt.date || '';
           regBtn.dataset.maxSlots = evt.maxTeams || 0;
