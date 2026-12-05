@@ -33,6 +33,32 @@ service cloud.firestore {
           && d.created_at is string && d.created_at.size() < 40;
     }
 
+    function optStr(d, k, max) {
+      return !(k in d) || d[k] == null || (d[k] is string && d[k].size() <= max);
+    }
+
+    function isValidWebRegistration() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+               'tournament_id','tournament_name','event_id','event_name',
+               'player_name','player_phone','player_email','level',
+               'partner_name','note','status','source','created_at'
+             ])
+          && d.event_id is string && d.event_id.size() > 0 && d.event_id.size() < 200
+          && d.event_name is string && d.event_name.size() > 0 && d.event_name.size() < 200
+          && d.player_name is string && d.player_name.size() > 0 && d.player_name.size() < 100
+          && d.player_phone is string && d.player_phone.size() >= 9 && d.player_phone.size() < 20
+          && d.status == 'pending'
+          && d.source == 'homepage'
+          && d.created_at is string && d.created_at.size() < 40
+          && optStr(d, 'tournament_id', 200)
+          && optStr(d, 'tournament_name', 200)
+          && optStr(d, 'player_email', 150)
+          && optStr(d, 'level', 20)
+          && optStr(d, 'partner_name', 100)
+          && optStr(d, 'note', 1000);
+    }
+
     match /videos/{videoId} {
       allow read, write: if isAdmin();
     }
@@ -74,6 +100,13 @@ service cloud.firestore {
 
     match /registrations/{regId} {
       allow create: if isAdmin() || isValidPublicRegistration();
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Đơn đăng ký giải gửi từ form trang chủ. Công khai chỉ được TẠO đúng shape,
+    // luôn ở trạng thái 'pending'; chỉ admin đọc/duyệt/xóa (chứa SĐT, email).
+    match /web_registrations/{webRegId} {
+      allow create: if isValidWebRegistration();
       allow read, update, delete: if isAdmin();
     }
 
