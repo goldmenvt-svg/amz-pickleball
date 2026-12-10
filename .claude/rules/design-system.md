@@ -7,6 +7,7 @@ alwaysApply: true
 
 **Hướng thiết kế:** đồ họa thể thao kiểu bảng tỉ số / truyền hình trận đấu — sang, tối, chữ hẹp mạnh, số liệu như scoreboard, nét kẻ sân pickleball làm hoạ tiết.
 Chủ dự án duyệt hướng này ngày 2026-12-03. Lớp CSS chính nằm trong `index.html`, khối `MATCH DAY THEME`.
+Ngày 2026-12-10 chủ dự án chọn làm mềm nút và chữ cho thân thiện hơn: khối `FRIENDLY LAYER` (cuối CSS trong `index.html`) ghi đè lên `MATCH DAY THEME`.
 
 **Reference:** ảnh chụp trang chủ hiện tại sau khi chủ dự án duyệt (thay cho `godly.website_website_ohzi-interactive-555.png`).
 
@@ -14,7 +15,7 @@ Chủ dự án duyệt hướng này ngày 2026-12-03. Lớp CSS chính nằm tr
 
 - **Sport-first:** Cảm giác ngày thi đấu — số lớn, chữ hẹp, nhịp nhanh, nhưng không lòe loẹt
 - **Dark, court-tinted:** Nền đen ánh xanh sân `#06080a`, text sáng tương phản cao
-- **Typography-led:** Tiêu đề Archivo hẹp, uppercase; nội dung Be Vietnam Pro dễ đọc
+- **Typography-led, thân thiện:** chỉ hero, marquee và số liệu dùng Archivo hẹp uppercase; tiêu đề section, tiêu đề thẻ và nút dùng Be Vietnam Pro chữ thường, dễ đọc
 - **Real assets only:** Ảnh thật của AMZ, số liệu thật (8 sân, giờ mở cửa); không bịa claim
 - **Motion intentional:** Nhanh, sắc, ease-out — không bounce/spring
 
@@ -45,19 +46,23 @@ Không dùng lime cho tiêu đề section, icon trang trí hay chữ nội dung 
 
 ## Typography
 
-- **Font:** Archivo (variable, trục `wdth` 62–100, weight 600–900) + Be Vietnam Pro 300–700. Cả hai hỗ trợ đầy đủ tiếng Việt — luôn thử "Đ Ỉ Ữ Ặ" khi đổi font.
+- **Font:** Archivo (variable, trục `wdth` 62–100, weight 600–900) + Be Vietnam Pro 300–800. Cả hai hỗ trợ đầy đủ tiếng Việt — luôn thử "Đ Ỉ Ữ Ặ" khi đổi font.
 - **Hero H1:** Archivo 900, `font-stretch: 62%`, uppercase, `clamp(60px, 10vw, 144px)`, line-height `0.86`
-- **Section headings:** Archivo 900, `font-stretch: 72%`, uppercase, `clamp(40px, 5.6vw, 76px)`, line-height `1.02`; dòng thứ hai (`.dim`) là chữ viền
+- **Section headings:** Be Vietnam Pro 800, chữ thường, `clamp(34px, 4.6vw, 60px)`, line-height `1.12`, letter-spacing `-0.025em`; dòng thứ hai (`.dim`) tô đặc `rgba(240,240,240,0.55)` — không dùng chữ viền (dấu tiếng Việt bị nhòe)
+- **Tiêu đề thẻ (sân, giá, sự kiện, video, FAQ):** Be Vietnam Pro 700, chữ thường, line-height `1.3`
+- **CTA band cuối trang:** Be Vietnam Pro 800, chữ thường, `clamp(40px, 7vw, 88px)`
 - **Số liệu (giá, đồng hồ, hạng, điểm, giờ):** Archivo 900 hẹp, `tabular-nums`
 - **Body:** Be Vietnam Pro 400, `15–17px`, line-height `1.75`
 - **Labels/eyebrows:** Be Vietnam Pro 600, `11–12px`, `letter-spacing: 0.16em`, uppercase, có gạch ngắn phía trước
-- **Buttons:** Archivo 800, `font-stretch: 85%`, uppercase, `letter-spacing: 0.04em`
+- **Buttons:** Be Vietnam Pro 700, chữ thường, `15px` (`.btn-lg` `16px`), cao tối thiểu `48px` (`.btn-lg` `54px`)
 - **Ô nhập form:** tối thiểu `16px` (tránh iOS tự zoom)
 
 ## Shape
 
-- Bo góc nhỏ, sắc: `--r: 6px`, `--r-lg: 10px`; button/thẻ scoreboard `4px`; tag/tab `2–3px`
-- Không dùng bo tròn kiểu viên thuốc (100px) cho tag, tab, badge
+- Thẻ/khung: `--r: 6px`, `--r-lg: 10px`; thẻ scoreboard `4px`
+- **Nút và tab lọc: bo tròn viên thuốc** (`--r-btn: 999px`); nút chọn giờ `12px` (`--r-chip`); thẻ chọn dịch vụ/số người `14px`
+- Nút chính lime có bóng đổ lime nhẹ; nút viền nền `rgba(255,255,255,0.06)`, viền `rgba(255,255,255,0.24)`; khi bấm thu nhỏ `scale(0.97)`
+- Tab lọc cao tối thiểu `44px`, chữ `14px`, không uppercase
 
 ## Spacing & Layout
 
