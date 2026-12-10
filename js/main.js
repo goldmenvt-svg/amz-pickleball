@@ -411,7 +411,7 @@
           var res = await fetch('https://formspree.io/f/xeebjkrz', { method:'POST', body:fd, headers:{Accept:'application/json'} });
           if (!res.ok) throw new Error('server');
         } catch(e) {
-          this.disabled = false; this.textContent = 'Xác Nhận Đặt Lịch';
+          this.disabled = false; this.textContent = 'Xác nhận đặt lịch';
           if (errEl) { errEl.hidden = false; errEl.textContent = 'Gửi không thành công. Vui lòng thử lại hoặc gọi 0914 859 927.'; } return;
         }
         _bwLastSubmit = Date.now();
@@ -703,7 +703,7 @@
         } catch(err) {
           console.error('Formspree submit error:', err);
           submitBtn.disabled = false;
-          submitBtn.textContent = 'Gửi Đăng Ký';
+          submitBtn.textContent = 'Gửi đăng ký';
           if (regErrEl) {
             regErrEl.textContent = 'Gửi đăng ký không thành công. Vui lòng thử lại hoặc gọi 0914 859 927.';
             regErrEl.hidden = false;
@@ -786,7 +786,7 @@
         successWrap.style.display = 'block';
         document.getElementById('regSuccessTitle').focus();
         submitBtn.disabled = false;
-        submitBtn.textContent = 'Gửi Đăng Ký';
+        submitBtn.textContent = 'Gửi đăng ký';
       });
     })();
 
@@ -845,7 +845,7 @@
             '<div class="event-card-level">Hạng mục: ' + escapeHTML(t.levels || 'Mọi trình độ') + '</div>' +
             '<p>' + escapeHTML(t.note || t.description || t.type || 'Tại sân AMZ Pickleball - 179 Thống Nhất, P. Vũng Tàu') + '</p>' +
             '<div class="event-card-footer">' +
-            (isOpen ? '<button type="button" class="btn btn-primary" style="font-size:12px;padding:9px 18px;" data-action="open-reg">Đăng Ký Ngay</button>' :
+            (isOpen ? '<button type="button" class="btn btn-primary" style="font-size:12px;padding:9px 18px;" data-action="open-reg">Đăng ký ngay</button>' :
              '<button type="button" class="btn btn-outline" style="font-size:12px;padding:9px 18px;" disabled>' + escapeHTML(badgeText) + '</button>') +
             '<button type="button" class="btn-share-event" data-action="share-event" data-title="' + (t.name || '').replace(/"/g, '&quot;') + '" data-date="' + (t.date || '') + '" aria-label="Chia sẻ giải đấu">' +
             '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>' +
@@ -938,13 +938,13 @@
               '<div class="pricing-panel-head">' +
                 '<div>' +
                   '<span class="label">8 Sân Tiêu Chuẩn</span>' +
-                  '<h3 class="pricing-panel-title">Bảng Giá Thuê Sân Theo Giờ</h3>' +
+                  '<h3 class="pricing-panel-title">Bảng giá thuê sân theo giờ</h3>' +
                 '</div>' +
                 '<span class="pricing-tag-pill">Đặt lịch linh hoạt</span>' +
               '</div>' +
               '<div class="pricing-tier-table">' + tierRows + '</div>' +
             '</div>' +
-            '<div class="pricing-cta"><a href="#lien-he" class="btn btn-primary btn-lg" style="width:100%;">Đặt Sân Theo Khung Giờ</a></div>' +
+            '<div class="pricing-cta"><a href="#lien-he" class="btn btn-primary btn-lg" style="width:100%;">Đặt sân theo khung giờ</a></div>' +
           '</div>';
         }
 
@@ -958,7 +958,7 @@
               '</div>' +
               (social.description ? '<p class="pricing-desc">' + escapeHTML(social.description) + '</p>' : '') +
             '</div>' +
-            '<div class="pricing-cta"><a href="#lien-he" class="btn btn-outline" style="width:100%;">Đăng Ký ' + escapeHTML(social.name) + '</a></div>' +
+            '<div class="pricing-cta"><a href="#lien-he" class="btn btn-outline" style="width:100%;">Đăng ký ' + escapeHTML(social.name) + '</a></div>' +
           '</div>';
         }
         if (walkIn && walkIn.visible !== false) {
@@ -970,7 +970,7 @@
               '</div>' +
               (walkIn.description ? '<p class="pricing-desc">' + escapeHTML(walkIn.description) + '</p>' : '') +
             '</div>' +
-            '<div class="pricing-cta"><a href="#lien-he" class="btn btn-outline" style="width:100%;">Đăng Ký ' + escapeHTML(walkIn.name) + '</a></div>' +
+            '<div class="pricing-cta"><a href="#lien-he" class="btn btn-outline" style="width:100%;">Đăng ký ' + escapeHTML(walkIn.name) + '</a></div>' +
           '</div>';
         }
         if (coaching && coaching.visible !== false) {
@@ -982,7 +982,7 @@
               '</div>' +
               (coaching.description ? '<p class="pricing-desc">' + escapeHTML(coaching.description) + '</p>' : '') +
             '</div>' +
-            '<div class="pricing-cta"><a href="#lien-he" class="btn btn-outline" style="width:100%;">Đăng Ký ' + escapeHTML(coaching.name) + '</a></div>' +
+            '<div class="pricing-cta"><a href="#lien-he" class="btn btn-outline" style="width:100%;">Đăng ký ' + escapeHTML(coaching.name) + '</a></div>' +
           '</div>';
         }
 
@@ -1627,7 +1627,7 @@
             regBtn.textContent = displayEventStatus(evt.status);
             regBtn.disabled = true;
           } else {
-            regBtn.textContent = 'Đăng Ký Giải Đấu';
+            regBtn.textContent = 'Đăng ký giải đấu';
             regBtn.disabled = false;
           }
         }
