@@ -70,7 +70,7 @@ Website AMZ Pickleball cần có **video sống, thật, quay tại sân** — �
 ## 6. Checklist duyệt trên website
 
 1. Chờ tối đa 24 giờ để hệ thống tự lấy video mới về, **hoặc** vào trang quản trị bấm **"Thêm & Duyệt ngay"** nếu muốn lên sớm.
-2. Khi duyệt, chọn đúng nút **"✓ AMZ"** (không chọn "★ Đỉnh Cao" — nút đó chỉ dành cho video không phải do AMZ tự quay).
+2. Khi duyệt, chọn đúng nút **"✓ AMZ"** (không chọn "★ Trận Đấu AMZ" — nút đó chỉ dành cho video không phải do AMZ tự quay).
 3. Mở lại trang web `amzpickleball.vn`, cuộn tới mục Video, kiểm tra:
    - Video mới đã hiện chưa.
    - Bấm thử xem có phát được không.

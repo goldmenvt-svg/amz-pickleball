@@ -9,7 +9,7 @@
 Video Center trên **amzpickleball.vn** là nơi khách xem video thật về AMZ Pickleball — quay tại sân, video trận đấu hay, video sưu tầm chất lượng. Có 2 khu vực hiển thị trên web:
 
 - **Video AMZ** — video do AMZ tự quay, hoặc video TikTok/YouTube giới thiệu AMZ.
-- **Trận Đấu Đỉnh Cao** — video trận đấu hay, tay vợt nổi tiếng, không nhất thiết quay tại AMZ.
+- **Trận Đấu AMZ** — video trận đấu hay, tay vợt nổi tiếng, không nhất thiết quay tại AMZ.
 
 Hiện web hỗ trợ **2 nguồn**: YouTube và TikTok. TikTok hiện chỉ thêm **thủ công** (Owner tự dán link vào trang quản trị), chưa tự động lấy video mới như YouTube.
 
@@ -23,7 +23,7 @@ Hiện web hỗ trợ **2 nguồn**: YouTube và TikTok. TikTok hiện chỉ th�
 3. Dán link TikTok vào ô URL.
 4. Nhập **tiêu đề** cho video (bắt buộc với TikTok — xem mục 4 cách chọn tiêu đề).
 5. Chọn **badge** phù hợp (xem mục 5).
-6. Chọn hiển thị ở **Video AMZ** hay **Trận Đấu Đỉnh Cao** (xem mục 6).
+6. Chọn hiển thị ở **Video AMZ** hay **Trận Đấu AMZ** (xem mục 6).
 7. Bấm **"Thêm & Duyệt ngay"**.
 8. Video sẽ được lưu tạm trong trang quản trị — cần bấm **xuất dữ liệu lên web** để video thật sự lên `amzpickleball.vn` (xem mục 7-8).
 
@@ -77,19 +77,19 @@ Nếu phân vân giữa 2 badge, chọn cái mô tả đúng **nội dung chính
 
 ---
 
-## 6. Cách phân biệt: Video AMZ vs Trận Đấu Đỉnh Cao
+## 6. Cách phân biệt: Video AMZ vs Trận Đấu AMZ
 
 - **Video AMZ** (mặc định, không cần chọn gì thêm):
   - Video quay tại sân AMZ.
   - Video giới thiệu AMZ (kênh TikTok/YouTube chính thức của AMZ).
   - Đây là lựa chọn đúng cho **hầu hết** video TikTok AMZ tự đăng.
 
-- **Trận Đấu Đỉnh Cao** (chọn category "Trận Đấu Đỉnh Cao" khi thêm):
+- **Trận Đấu AMZ** (chọn category "Trận Đấu AMZ" khi thêm):
   - Video trận đấu hay, tay vợt nổi tiếng — **không nhất thiết** quay tại AMZ.
   - Dùng để làm nổi bật những trận hay, chuyên nghiệp, truyền cảm hứng cho khách.
   - Không dùng mục này cho video quảng bá AMZ thông thường.
 
-**Quy tắc nhanh:** Nếu không chắc, để mặc định **Video AMZ** — an toàn hơn Trận Đấu Đỉnh Cao.
+**Quy tắc nhanh:** Nếu không chắc, để mặc định **Video AMZ** — an toàn hơn Trận Đấu AMZ.
 
 ---
 
@@ -97,7 +97,7 @@ Nếu phân vân giữa 2 badge, chọn cái mô tả đúng **nội dung chính
 
 - [ ] Đã xem lại tiêu đề — không sai chính tả, có "AMZ Pickleball" nếu cần.
 - [ ] Đã chọn đúng badge phù hợp nội dung.
-- [ ] Đã chọn đúng khu vực hiển thị (Video AMZ hay Trận Đấu Đỉnh Cao).
+- [ ] Đã chọn đúng khu vực hiển thị (Video AMZ hay Trận Đấu AMZ).
 - [ ] Với TikTok: đã dùng **link đầy đủ** (không phải link rút gọn — xem mục 9).
 - [ ] Đã kiểm tra video này **chưa có sẵn** trong danh sách (tránh thêm trùng).
 - [ ] Không có ai khác đang thao tác trong trang quản trị cùng lúc.
@@ -107,7 +107,7 @@ Nếu phân vân giữa 2 badge, chọn cái mô tả đúng **nội dung chính
 ## 8. Checklist sau khi xuất dữ liệu
 
 1. Đợi khoảng 30–60 giây.
-2. Mở `amzpickleball.vn`, cuộn tới mục Video AMZ hoặc Trận Đấu Đỉnh Cao (tùy nơi vừa thêm).
+2. Mở `amzpickleball.vn`, cuộn tới mục Video AMZ hoặc Trận Đấu AMZ (tùy nơi vừa thêm).
 3. Kiểm tra video mới đã hiện đúng vị trí.
 4. Kiểm tra tiêu đề hiển thị đúng, không lỗi chính tả.
 5. Bấm thử vào video:
