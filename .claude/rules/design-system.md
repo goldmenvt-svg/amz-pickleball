@@ -54,6 +54,7 @@ Không dùng lime cho tiêu đề section, icon trang trí hay chữ nội dung 
 - **Số liệu (giá, đồng hồ, hạng, điểm, giờ):** Archivo 900 hẹp, `tabular-nums`
 - **Body:** Be Vietnam Pro 400, `15–17px`, line-height `1.75`
 - **Labels/eyebrows:** Be Vietnam Pro 600, `11–12px`, `letter-spacing: 0.16em`, uppercase, có gạch ngắn phía trước
+- **Viết kiểu câu thường** cho nút, tab, tiêu đề ("Đặt sân ngay", không "Đặt Sân Ngay"); chỉ viết hoa tên riêng (AMZ, CLB, Social Club, Zalo, Thứ 2…)
 - **Buttons:** Be Vietnam Pro 700, chữ thường, `15px` (`.btn-lg` `16px`), cao tối thiểu `48px` (`.btn-lg` `54px`)
 - **Ô nhập form:** tối thiểu `16px` (tránh iOS tự zoom)
 
