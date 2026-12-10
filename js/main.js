@@ -1252,6 +1252,13 @@
       function safeVideoId(id) { return typeof id === 'string' && /^[a-zA-Z0-9_\-]{5,100}$/.test(id) ? id : null; }
       var TIKTOK_PLACEHOLDER_THUMB = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#111"/><text x="160" y="95" font-family="Inter,sans-serif" font-size="18" font-weight="700" fill="#f0f0f0" text-anchor="middle">AMZ TikTok</text></svg>');
 
+      var FACEBOOK_PLACEHOLDER_THUMB = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#0c1014"/><text x="160" y="160" font-family="sans-serif" font-size="13" font-weight="700" fill="#8a8a8a" text-anchor="middle">Video Facebook</text></svg>');
+      function isFinalVideo(v) { return v.isFinal === true || v.badge === 'Chung kết'; }
+      function facebookEmbedHref(id, sourceUrl) {
+        if (typeof sourceUrl === 'string' && /^https:\/\/(www\.)?facebook\.com\//.test(sourceUrl)) return sourceUrl;
+        return /^\d{6,25}$/.test(id) ? 'https://www.facebook.com/watch/?v=' + id : null;
+      }
+
       var VIDEO_BATCH_SIZE = 6;
       var safeVideoList = [];
       var videoRenderedCount = 0;
@@ -1260,11 +1267,14 @@
         var delay = i > 0 ? ' reveal-delay-' + Math.min(i, 3) : '';
         var isYT = v.platform === 'youtube';
         var isTT = v.platform === 'tiktok';
+        var isFB = v.platform === 'facebook';
         var thumb = v.thumbnail || '';
         if (isYT && v.platformId && !thumb.startsWith('images/')) {
           thumb = 'https://i.ytimg.com/vi/' + v.platformId + '/mqdefault.jpg';
         } else if (isTT && !thumb) {
           thumb = TIKTOK_PLACEHOLDER_THUMB;
+        } else if (isFB && !thumb) {
+          thumb = FACEBOOK_PLACEHOLDER_THUMB;
         }
         return '<div class="video-card reveal' + delay + '" data-platform="' + escapeHTML(v.platform) + '" data-video-id="' + escapeHTML(v.platformId || '') + '" data-source-url="' + escapeHTML(v.sourceUrl || '') + '">' +
           '<div class="video-thumb">' +
@@ -1273,7 +1283,7 @@
           (isTT ? '<span class="video-duration">TikTok ↗</span>' : (v.duration ? '<span class="video-duration">' + escapeHTML(v.duration) + '</span>' : '')) +
           '</div>' +
           '<div class="video-info">' +
-          (v.badge ? '<span class="video-badge">' + escapeHTML(v.badge) + '</span>' : '') +
+          (v.badge ? '<span class="video-badge' + (isFinalVideo(v) ? ' video-badge--final' : '') + '">' + escapeHTML(v.badge) + '</span>' : '') +
           '<h4>' + escapeHTML(v.title) + '</h4>' +
           '<p>' + escapeHTML(v.description || '') + '</p>' +
           '<div class="video-meta">' +
@@ -1313,7 +1323,8 @@
           if (platform === 'youtube' && videoId) {
             embedInCard(card, thumb, 'https://www.youtube.com/embed/' + videoId + '?autoplay=1&rel=0');
           } else if (platform === 'facebook' && videoId) {
-            embedInCard(card, thumb, 'https://www.facebook.com/plugins/video.php?href=' + encodeURIComponent(videoId) + '&width=560&show_text=false');
+            var fbHref = facebookEmbedHref(videoId, card.dataset.sourceUrl);
+            if (fbHref) embedInCard(card, thumb, 'https://www.facebook.com/plugins/video.php?href=' + encodeURIComponent(fbHref) + '&width=560&show_text=false&autoplay=true');
           } else if (platform === 'tiktok') {
             var sourceUrl = card.dataset.sourceUrl;
             if (sourceUrl) { closeActiveVideoPlayer(); window.open(sourceUrl, '_blank', 'noopener'); }
@@ -1372,6 +1383,8 @@
           var approved = data.videos
             .filter(function(v) { return v.status === 'approved' && v.category !== 'featured'; })
             .sort(function(a, b) {
+              var finalDifference = Number(isFinalVideo(b)) - Number(isFinalVideo(a));
+              if (finalDifference !== 0) return finalDifference;
               var originalDifference = Number(b.isOriginalAMZ === true) - Number(a.isOriginalAMZ === true);
               if (originalDifference !== 0) return originalDifference;
               return new Date(b.approvedAt || b.addedAt) - new Date(a.approvedAt || a.addedAt);
