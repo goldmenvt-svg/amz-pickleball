@@ -954,7 +954,7 @@ var _fsdb = firebase.firestore();
           <div class="stat-value" id="vs-approved" style="color:var(--green)">0</div>
         </div>
         <div class="stat-card">
-          <div class="stat-label">Đỉnh Cao</div>
+          <div class="stat-label">Trận Đấu AMZ</div>
           <div class="stat-value" id="vs-featured" style="color:#6366f1">0</div>
         </div>
         <div class="stat-card">
@@ -966,7 +966,7 @@ var _fsdb = firebase.firestore();
       <div class="tab-bar">
         <button class="tab-btn active" data-vtab="pending">Chờ duyệt</button>
         <button class="tab-btn" data-vtab="approved">AMZ (Đã duyệt)</button>
-        <button class="tab-btn" data-vtab="featured">Trận Đấu Đỉnh Cao</button>
+        <button class="tab-btn" data-vtab="featured">Trận Đấu AMZ</button>
         <button class="tab-btn" data-vtab="rejected">Đã từ chối</button>
         <button class="tab-btn" data-vtab="add">+ Thêm thủ công</button>
       </div>
@@ -981,7 +981,7 @@ var _fsdb = firebase.firestore();
         <div class="video-cards" id="approved-videos"></div>
       </div>
       <div id="vtab-featured" style="display:none">
-        <div style="margin-bottom:12px;color:var(--muted);font-size:13px;">Video trận đấu hay của tay vợt nổi tiếng — hiển thị ở section "Trận Đấu Đỉnh Cao" trên web.</div>
+        <div style="margin-bottom:12px;color:var(--muted);font-size:13px;">Video trận đấu hay của tay vợt nổi tiếng — hiển thị ở section "Trận Đấu AMZ" trên web.</div>
         <div class="video-cards" id="featured-videos"></div>
       </div>
       <div id="vtab-rejected" style="display:none">
@@ -1001,7 +1001,7 @@ var _fsdb = firebase.firestore();
             <label class="form-label">Hiển thị ở section</label>
             <select class="form-select" id="v-add-category">
               <option value="">AMZ Highlights (chỉ video tại sân AMZ)</option>
-              <option value="featured" selected>Trận Đấu Đỉnh Cao (tay vợt nổi tiếng)</option>
+              <option value="featured" selected>Trận Đấu AMZ (tay vợt nổi tiếng)</option>
             </select>
           </div>
           <div class="form-group">
@@ -6597,7 +6597,7 @@ function renderPendingVideos() {
         '<option value="Review"' + (v.badge === 'Review' ? ' selected' : '') + '>Review</option>' +
       '</select>' +
       '<button class="btn btn-sm" style="background:var(--green-btn);color:#fff;" onclick="approveVideo(' + jsArg(v.id) + ')">✓ AMZ</button>' +
-      '<button class="btn btn-sm" style="background:var(--indigo-btn);color:#fff;" onclick="approveVideoFeatured(' + jsArg(v.id) + ')">★ Đỉnh Cao</button>' +
+      '<button class="btn btn-sm" style="background:var(--indigo-btn);color:#fff;" onclick="approveVideoFeatured(' + jsArg(v.id) + ')">★ Trận Đấu AMZ</button>' +
       '<button class="btn btn-sm" style="background:var(--red-btn);color:#fff;" onclick="rejectVideo(' + jsArg(v.id) + ')">✗ Bỏ</button>';
     html += videoCardHTML(v, actions);
   });
@@ -6627,7 +6627,7 @@ function renderFeaturedVideos() {
   var list = videoData.videos.filter(function(v) { return v.status === 'approved' && v.category === 'featured'; });
   var container = document.getElementById('featured-videos');
   if (!list.length) {
-    container.innerHTML = '<div class="video-empty"><p>Chưa có video đỉnh cao — thêm trận đấu hay của tay vợt nổi tiếng vào đây</p></div>';
+    container.innerHTML = '<div class="video-empty"><p>Chưa có video trận đấu AMZ — thêm trận đấu hay của tay vợt nổi tiếng vào đây</p></div>';
     return;
   }
   var html = '';
@@ -6635,7 +6635,7 @@ function renderFeaturedVideos() {
   list.forEach(function(v) {
     var actions =
       '<span class="v-badge-tag ' + badgeClass(v.badge) + '">' + esc(v.badge || '') + '</span>' +
-      '<span style="font-size:11px;color:#6366f1;">★ Đỉnh Cao</span>' +
+      '<span style="font-size:11px;color:#6366f1;">★ Trận Đấu AMZ</span>' +
       '<button class="btn btn-sm btn-outline" onclick="unapproveVideo(' + jsArg(v.id) + ')" style="margin-left:auto">Gỡ khỏi web</button>' +
       '<button class="btn btn-sm" style="background:var(--red-btn);color:#fff;" onclick="deleteVideo(' + jsArg(v.id) + ')">Xóa hẳn</button>';
     html += videoCardHTML(v, actions);
@@ -6651,7 +6651,7 @@ function approveVideoFeatured(id) {
   v.badge = v.badge || 'Thi đấu';
   v.approvedAt = new Date().toISOString();
   saveVideoData(); renderVideos();
-  toast('Đã thêm vào Trận Đấu Đỉnh Cao: ' + v.title.substring(0, 40));
+  toast('Đã thêm vào Trận Đấu AMZ: ' + v.title.substring(0, 40));
   schedulePush();
 }
 
@@ -6939,7 +6939,7 @@ function addManualVideo() {
   document.getElementById('v-add-title-input').value = '';
   document.getElementById('v-add-original-amz').checked = false;
   document.getElementById('v-add-preview').classList.remove('show');
-  var label = category === 'featured' ? 'Trận Đấu Đỉnh Cao' : 'AMZ Highlights';
+  var label = category === 'featured' ? 'Trận Đấu AMZ' : 'AMZ Highlights';
   toast('Đã thêm vào ' + label);
   schedulePush();
   document.querySelector('[data-vtab="' + (category === 'featured' ? 'featured' : 'approved') + '"]').click();

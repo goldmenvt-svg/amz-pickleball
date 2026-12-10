@@ -52,7 +52,7 @@ Thứ tự sections theo đúng flow này:
 ## Headlines — Pattern gợi ý
 
 ```
-Hero:      "ĐỈNH CAO / PICKLEBALL"  (display 900, italic accent)
+Hero:      "AMZ / PICKLEBALL"  (display 900, italic accent)
 Services:  "Tất cả trong / một địa điểm"
 About:     "Không gian chơi / kết nối cộng đồng"
 Training:  "Nâng trình độ của / bạn lên tầm cao mới"
