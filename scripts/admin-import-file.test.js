@@ -109,5 +109,27 @@ check('output is accepted by the existing import CSV parser', () => {
   deq({ n: parsed.rows[0].full_name, g: parsed.rows[0].gender, r: parsed.rows[0].amz_rating }, { n: 'An', g: 'male', r: '3.5' });
 });
 
+check('tên dạng "A - B" là một cặp; tên một người thì không', () => {
+  deq(h.splitPairName('Thương PVD - Ly PVD'), ['Thương PVD', 'Ly PVD']);
+  deq(h.splitPairName('Ny Cùi bắp- Phương Cuì Miaa'), ['Ny Cùi bắp', 'Phương Cuì Miaa']);
+  deq(h.splitPairName('Ục Oanh-Mi Nhỏ'), ['Ục Oanh', 'Mi Nhỏ']);
+  deq(h.splitPairName('An / Bình'), ['An', 'Bình']);
+  deq(h.splitPairName('An – Bình'), ['An', 'Bình']);
+  ['Nguyễn Văn A', 'An -', '- An', 'An - Bình - Chi', 'An (3/5)', '', null].forEach((n) => assert.strictEqual(h.splitPairName(n), null, String(n)));
+});
+
+check('trình của một cặp: giữ cả hai số khi ghi riêng', () => {
+  const res = h.playerTableToImportCSV([['Họ tên', 'Trình'], ['An - Bình', '3,5 / 3.0'], ['Chi - Dung', '4']]);
+  deq(csvRows(res.csv).slice(1).map((r) => r[2]), ['3.5 / 3', '4']);
+});
+
+check('người trùng tên ở hai cặp được đánh số để phân biệt', () => {
+  const resolve = h.pairMemberResolver([{ id: 'p1', full_name: 'Lê  Trang' }], [], 'e1');
+  deq([resolve('Lê Trang'), resolve('lê trang'), resolve('Lê Trang'), resolve('Mới')], [
+    { id: 'p1', name: 'Lê  Trang', renamed: false }, { id: null, name: 'lê trang (2)', renamed: true },
+    { id: null, name: 'Lê Trang (3)', renamed: true }, { id: null, name: 'Mới', renamed: false },
+  ]);
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed`);
 process.exit(failCount ? 1 : 0);

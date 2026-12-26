@@ -497,6 +497,72 @@ const stubScoreCommit = (page, fails) => page.evaluate((shouldFail) => {
     assert.strictEqual(await page.inputValue('#p-gender'), '');
   });
 
+  const PAIRS = ['Thương PVD - Ly PVD', 'Chi hay cúm - Ngọc báo đen', 'Lê Trang - Thanh Thẩm Mỹ', 'Ny Cùi bắp- Phương Cuì Miaa', 'Nguyên Phan - Thảo Phạm', 'Diệu Thúy - Ngọc Trà',
+    'Kim Thoa - Hân newbie', 'Đỗ Loan - Nguyễn Thủy', 'Ục Oanh-Mi Nhỏ', 'Trần Thu - Minh Huong', 'Lê Trang - Lê soi', 'Nga Lê - Mỹ Khẩn', 'Trang - Moon'];
+  const pairData = (extra, type) => ({ data: Object.assign({
+    players: [], registrations: [], groups: [], matches: [], webRegistrations: [],
+    events: [Object.assign({}, sampleData().events[0], { id: 'e1', event_type: type || 'womens_doubles' })],
+  }, extra) });
+  const teamNames = (page) => page.evaluate(() => {
+    const name = (id) => (window.__store.players.find((p) => p.id === id) || {}).full_name;
+    return window.__store.registrations.filter((r) => r.status === 'confirmed').map((r) => name(r.player_1_id) + ' / ' + name(r.player_2_id));
+  });
+  const EXPECTED = PAIRS.map((p) => p.split(/\s*-\s*/).join(' / ')).map((t) => (t === 'Lê Trang / Lê soi' ? 'Lê Trang (2) / Lê soi' : t));
+  const chooseEvent = async (page) => {
+    await page.selectOption('#imp-tournament', await page.evaluate(() => events[0].tournament_id));
+    await page.selectOption('#imp-event', 'e1');
+  };
+  check('nhập danh sách cặp ghép sẵn: mỗi dòng thành một đội hai người', pairData(), async (page) => {
+    await chooseImport(page, PAIRS.map((p) => p + ',Nữ,3.0'));
+    assert.strictEqual(await page.inputValue('#imp-mode'), 'B');
+    assert.match(await page.textContent('#imp-preview-table'), /Chưa chọn nội dung/);
+    await chooseEvent(page);
+    assert.strictEqual(await page.textContent('#imp-sum-err'), '0');
+    assert.match(await page.textContent('#imp-banner'), /13 cặp/);
+    assert.match(await page.textContent('#imp-preview-table'), /Lê Trang \(2\)/);
+    await page.evaluate(() => writeImportData());
+    assert.deepStrictEqual((await teamNames(page)).sort(), EXPECTED.slice().sort());
+    assert.deepStrictEqual(await page.evaluate(() => [window.__store.players.length, window.__store.players.every((p) => p.gender === 'female' && p.amz_rating === 3)]), [26, true]);
+    await chooseImport(page, PAIRS.map((p) => p + ',Nữ,3.0'));
+    assert.strictEqual(await page.isDisabled('#btn-import-write'), true);
+  });
+  check('nhập cặp vào nội dung đơn hoặc chế độ A: báo lỗi dễ hiểu', pairData({}, 'womens_singles'), async (page) => {
+    await chooseImport(page, ['An - Bình,,3']);
+    await chooseEvent(page);
+    assert.match(await page.textContent('#imp-preview-table'), /không phải nội dung đôi/);
+    await page.selectOption('#imp-mode', 'A');
+    assert.match(await page.textContent('#imp-preview-table'), /chế độ B/);
+  });
+  check('nhập cặp nam nữ với giới tính và trình ghi riêng', pairData({}, 'mixed'), async (page) => {
+    await chooseImport(page, ['An - Bình,Nam / Nữ,3.5 / 3.0']);
+    await chooseEvent(page);
+    await page.evaluate(() => writeImportData());
+    assert.deepStrictEqual(await page.evaluate(() => window.__store.players.map((p) => [p.full_name, p.gender, p.amz_rating])), [['An', 'male', 3.5], ['Bình', 'female', 3]]);
+  });
+  const joined = () => pairData({
+    players: PAIRS.map((n, i) => ({ id: 'p' + i, full_name: n, gender: 'female', amz_rating: 3, elo_score: 1000 })),
+    registrations: PAIRS.map((n, i) => ({ id: 'r' + (10 + i), event_id: 'e1', player_1_id: 'p' + i, player_2_id: null, status: 'confirmed', payment_status: 'paid', seed_number: i === 0 ? 1 : null })),
+  });
+  const openTeams = (page) => page.evaluate(() => openTournamentPage(events[0].tournament_id, 'e1', 'teams'));
+  check('cặp đã lỡ nhập thành một VĐV: không đem ghép, tách được thành đội', joined(), async (page) => {
+    await openTeams(page);
+    assert.strictEqual(await page.isVisible('#autopair-block'), false);
+    assert.deepStrictEqual(await page.evaluate(() => getEligiblePlayersForPairing('e1').length), 0);
+    await page.click('[data-action="split-pairs"]');
+    await page.waitForFunction(() => window.__store.registrations.every((r) => r.player_2_id));
+    assert.deepStrictEqual(await teamNames(page), EXPECTED);
+    assert.deepStrictEqual(await page.evaluate(() => [window.__store.players.length, window.__store.registrations[0].seed_number]), [26, 1]);
+    await page.waitForFunction(() => !document.querySelector('[data-action="split-pairs"]'));
+    assert.match(await page.textContent('#tour-teams'), /Thương PVD \/ Ly PVD|Thương PVD.*Ly PVD/);
+  });
+  check('tách cặp khi máy khác đã sửa đăng ký: không ghi đè', joined(), async (page) => {
+    await openTeams(page);
+    await page.evaluate(() => { window.__store.registrations[0].player_2_id = 'khac'; });
+    await page.click('[data-action="split-pairs"]');
+    await page.waitForFunction(() => !document.querySelector('[data-action="split-pairs"]:disabled'));
+    assert.strictEqual(await page.evaluate(() => window.__store.players.length), 13);
+  });
+
   check('tệp bốc thăm không tải được: hiện thông báo', { drawCoreStatus: 401 }, async (page) => {
     assert.ok(page.dialogs.some((m) => /Không tải được phần bốc thăm/.test(m)));
   });
