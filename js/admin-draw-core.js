@@ -1046,3 +1046,30 @@ function eventPodium(settings, matches, groups) {
   }
   return podium;
 }
+
+// ---- Pairs written in one name: "An - Bình" ----
+// Returns the two names, or null when the text is one person's name.
+function splitPairName(text) {
+  var parts = String(text == null ? '' : text).split(/[-–—/&+]/).map(function(part) { return part.trim().replace(/\s+/g, ' '); });
+  return parts.length === 2 && parts.every(function(part) { return /^[a-zà-ỹđ]/i.test(part); }) ? parts : null;
+}
+
+// Finds or names the players of teams in one event. A name already playing in another team is a different
+// person, so it gets a number: "Lê Trang (2)". `id` is null when the player has to be created.
+function pairMemberResolver(players, registrations, eventId) {
+  var busy = {}, created = {};
+  function key(name) { return String(name || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+  registrations.forEach(function(r) {
+    if (r.event_id === eventId && r.status !== 'rejected' && r.status !== 'merged') { busy[r.player_1_id] = true; busy[r.player_2_id] = true; }
+  });
+  return function(name) {
+    for (var n = 1; ; n++) {
+      var label = n === 1 ? name : name + ' (' + n + ')';
+      if (created[key(label)]) continue;
+      var player = players.find(function(p) { return key(p.full_name || p.name) === key(label); });
+      if (player && busy[player.id]) continue;
+      if (player) busy[player.id] = true; else created[key(label)] = true;
+      return { id: player ? player.id : null, name: player ? player.full_name || player.name : label, renamed: n > 1 };
+    }
+  };
+}

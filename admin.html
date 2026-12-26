@@ -506,6 +506,7 @@ var _fsdb = firebase.firestore();
   .imp-file-info:empty { display: none; }
   .imp-file-info.ok { background: #eaf6ee; border: 1px solid #b9dfc6; color: #14532d; border-radius: 8px; padding: 12px 14px; }
   .imp-file-info.err { background: #fdecea; border: 1px solid #f2b8b2; color: #8a1f17; border-radius: 8px; padding: 12px 14px; }
+  .joined-list { margin: 12px 0 16px; padding-left: 22px; line-height: 1.7; }
   .imp-paste { margin-top: 16px; }
   .imp-paste summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
   /* === Trang giải === */
@@ -1181,7 +1182,7 @@ var _fsdb = firebase.firestore();
             </div>
             <div class="form-group">
               <label class="form-label">Nội dung thi đấu (bắt buộc ở chế độ B)</label>
-              <select class="form-select" id="imp-event">
+              <select class="form-select" id="imp-event" onchange="refreshImportPreview()">
                 <option value="">Chọn nội dung thi đấu</option>
               </select>
             </div>
@@ -1202,7 +1203,7 @@ var _fsdb = firebase.firestore();
               <input class="form-input" id="imp-default-rating" inputmode="decimal" placeholder="VD: 3.0">
             </div>
           </div>
-          <p class="imp-file-hint">Nhận file <strong>.xlsx</strong> hoặc <strong>.csv</strong>. Dòng tiêu đề nên có các cột: <strong>Họ tên</strong> (hoặc Họ + Tên), <strong>Trình</strong>; không bắt buộc: Giới tính (Nam/Nữ), SĐT, Email, CLB, Ghi chú. Cột STT và cột lạ sẽ được bỏ qua.</p>
+          <p class="imp-file-hint">Nhận file <strong>.xlsx</strong> hoặc <strong>.csv</strong>. Dòng tiêu đề nên có các cột: <strong>Họ tên</strong> (hoặc Họ + Tên), <strong>Trình</strong>. Cặp đã ghép sẵn: ghi hai tên trên một dòng, ví dụ <strong>An - Bình</strong>; không bắt buộc: Giới tính (Nam/Nữ), SĐT, Email, CLB, Ghi chú. Cột STT và cột lạ sẽ được bỏ qua.</p>
           <div id="imp-file-info" class="imp-file-info" role="status"></div>
           <details class="imp-paste">
             <summary>Hoặc dán dữ liệu CSV bằng tay</summary>
@@ -1689,6 +1690,7 @@ function getEligiblePlayersForPairing(eventId) {
     var p = players.find(function(pl) { return pl.id === r.player_1_id; });
     if (!p) return false;
     if (!p.gender && !eventGender) return false;
+    if (splitPairName(p.full_name || p.name)) return false;
     if (p.amz_rating === undefined || p.amz_rating === null || p.amz_rating === '' || isNaN(parseFloat(p.amz_rating))) return false;
     return true;
   }).map(function(r) {
@@ -2458,7 +2460,7 @@ function updateAutoPairStatus(evId) {
     if (btn) btn.disabled = true;
     return;
   }
-  var candidateRegs = registrations.filter(function(r) { return r.event_id === evId && !r.player_2_id; });
+  var candidateRegs = registrations.filter(function(r) { return r.event_id === evId && !r.player_2_id && !splitPairName(getPlayerNameById(r.player_1_id)); });
   var eligible = getEligiblePlayersForPairing(evId);
   var missingConfirmed = candidateRegs.filter(function(r) { return r.status !== 'confirmed'; }).length;
   var missingPaid = candidateRegs.filter(function(r) { return r.payment_status !== 'paid'; }).length;
@@ -4584,6 +4586,12 @@ function normalizeImportRating(v) {
   return String(n);
 }
 
+// The value of each player when a pair's cell holds two ("3.5 / 3.0"), else the one value.
+function splitPairValue(v) {
+  var parts = String(v == null ? '' : v).split(/\s*[-–—/&;]\s*/).filter(Boolean);
+  return parts.length === 2 ? parts : [String(v == null ? '' : v).trim()];
+}
+
 function normalizeImportPhone(v) {
   var s = String(v == null ? '' : v).trim().replace(/[\s.\-()]/g, '');
   if (/^\+?84\d{9}$/.test(s)) return '0' + s.replace(/^\+?84/, '');
@@ -4658,7 +4666,9 @@ function playerTableToImportCSV(table, opts) {
     if (hasSplitName) rec.full_name = [rec.family_name, rec.given_name].filter(Boolean).join(' ');
     if (!rec.full_name) continue;
     rec.gender = normalizeImportGender(rec.gender);
-    rec.amz_rating = rec.amz_rating ? normalizeImportRating(rec.amz_rating) : '';
+    var pairRatings = splitPairName(rec.full_name) ? splitPairValue(rec.amz_rating) : [];
+    if (pairRatings.length === 2) rec.amz_rating = pairRatings.map(normalizeImportRating).join(' / ');
+    else rec.amz_rating = rec.amz_rating ? normalizeImportRating(rec.amz_rating) : '';
     if (!rec.amz_rating && opts.defaultRating) { rec.amz_rating = normalizeImportRating(opts.defaultRating); ratingFilled++; }
     rec.phone = normalizeImportPhone(rec.phone);
     lines.push(out.map(function(k) { return importCsvCell(rec[k] || ''); }).join(','));
@@ -5366,6 +5376,7 @@ function onImportModeChange() {
   tpl.textContent = mode === 'B'
     ? 'Chế độ B — cột bắt buộc: full_name,amz_rating; không bắt buộc: gender,phone,email,note,registration_status,payment_status (registration_status mặc định "confirmed", payment_status mặc định "paid" nếu để trống)'
     : 'Chế độ A — cột bắt buộc: full_name,amz_rating; không bắt buộc: gender,phone,email,note,club';
+  refreshImportPreview();
 }
 
 function onImportTournamentChange() {
@@ -5374,6 +5385,12 @@ function onImportTournamentChange() {
   var html = '<option value="">Chọn nội dung thi đấu</option>';
   evs.forEach(function(e) { html += '<option value="' + esc(e.id) + '">' + esc(e.name) + '</option>'; });
   document.getElementById('imp-event').innerHTML = html;
+  refreshImportPreview();
+}
+
+// The result depends on the mode and the event, so a shown preview follows them.
+function refreshImportPreview() {
+  if (document.getElementById('imp-result').style.display !== 'none' && document.getElementById('imp-csv-text').value.trim()) previewImportCSV();
 }
 
 function normalizeImportName(s) {
@@ -5428,6 +5445,18 @@ function isValidImportRating(r) { return r !== '' && r !== undefined && r !== nu
 // Thuần validate + duplicate-check, KHÔNG ghi Firestore. Trả về preview rows + summary.
 function validateImportRows(rows, mode, eventId, expectedCount) {
   var seenNames = {};
+  var event = events.find(function(e) { return e.id === eventId; });
+  var resolveMember = pairMemberResolver(players, registrations, eventId);
+  function findPlayer(name) {
+    var key = normalizeImportName(name);
+    return key ? players.find(function(p) { return normalizeImportName(p.full_name || p.name) === key; }) : null;
+  }
+  // Teams saved before, by their two names without the "(2)" given to namesakes.
+  function teamKey(names) { return names.map(function(n) { return normalizeImportName(n).replace(/ \(\d+\)$/, ''); }).sort().join('|'); }
+  var savedTeams = {};
+  registrations.forEach(function(r) {
+    if (r.event_id === eventId && r.player_2_id && r.status !== 'rejected' && r.status !== 'merged') savedTeams[teamKey([getPlayerNameById(r.player_1_id), getPlayerNameById(r.player_2_id)])] = true;
+  });
   var results = rows.map(function(row, idx) {
     var issues = [];
     var level = 'ok';
@@ -5442,6 +5471,45 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
     var email = (row.email || '').trim();
     var regStatus = (row.registration_status || '').trim() || 'confirmed';
     var payStatus = (row.payment_status || '').trim() || 'paid';
+
+    var pair = splitPairName(fullName);
+    if (pair) {
+      var genders = splitPairValue(gender).map(normalizeImportGender);
+      var ratings = splitPairValue(amzRating), phones = phone.split(/[/;&]/), emails = email.split(/[/;&]/);
+      var members = pair.map(function(name, i) {
+        return { name: name, gender: genders.length === 2 ? genders[i] : genders[0], amz_rating: ratings.length === 2 ? ratings[i] : ratings[0], phone: (phones[i] || '').trim(), email: (emails[i] || '').trim() };
+      });
+      var key = teamKey(pair), saved = false;
+      if (mode !== 'B') addError('Dòng này là một cặp. Hãy chọn chế độ B và nội dung đôi để lưu thành đội');
+      else if (!event) addError('Chưa chọn nội dung thi đấu (bắt buộc ở chế độ B)');
+      else if (!isDoublesEvent(eventId)) addError('Dòng này là một cặp nhưng nội dung đã chọn không phải nội dung đôi');
+      if (members.some(function(m) { return m.gender && !isValidImportGender(m.gender); })) addError('Giới tính phải là Nam, Nữ hoặc để trống');
+      if (members.some(function(m) { return !isValidImportRating(m.amz_rating); })) addError('Thiếu trình, hoặc trình không phải là số');
+      if (seenNames[key]) addError('Trùng cặp với dòng #' + seenNames[key]);
+      else seenNames[key] = idx + 1;
+      var joined = findPlayer(fullName);
+      if (joined && registrations.some(function(r) { return r.event_id === eventId && r.player_1_id === joined.id && !r.player_2_id && r.status !== 'rejected' && r.status !== 'merged'; })) {
+        addError('Cặp này đã nhập trước đây thành một VĐV. Mở tab Đội của giải và bấm "Tách thành đội", không cần nhập lại');
+      }
+      if (level !== 'error') {
+        saved = !!savedTeams[key];
+        if (saved) addWarning('Cặp này đã có trong nội dung, sẽ bỏ qua');
+        else members.forEach(function(m) {
+          var found = resolveMember(m.name);
+          if (found.renamed) addWarning('"' + m.name + '" đã có trong cặp khác nên được ghi là "' + found.name + '"');
+          else if (found.id) addWarning('Dùng lại VĐV "' + found.name + '" đã có trong hệ thống');
+          m.id = found.id;
+          m.name = found.name;
+        });
+        pair.forEach(function(name) { seenNames[normalizeImportName(name)] = seenNames[normalizeImportName(name)] || idx + 1; });
+      }
+      if (event && event.event_type === 'mixed' && genders.length < 2) members.forEach(function(m) { m.gender = ''; });
+      return {
+        stt: idx + 1, full_name: members.map(function(m) { return m.name; }).join(' / '), gender: gender, amz_rating: amzRating, phone: phone, email: email,
+        note: row.note || '', club: (row.club || '').trim(), registration_status: regStatus, payment_status: payStatus,
+        members: members, savedTeam: saved, level: level, issues: issues
+      };
+    }
 
     if (!fullName) addError('Thiếu full_name');
     if (gender && !isValidImportGender(gender)) addError('Giới tính phải là Nam, Nữ hoặc để trống');
@@ -5469,6 +5537,7 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
         var dupReg = registrations.find(function(r) { return r.event_id === eventId && r.player_1_id === existingPlayer.id; });
         if (dupReg) addWarning('VĐV đã có registration cho nội dung thi đấu này (id: ' + dupReg.id + ')');
       }
+      if (level !== 'error') resolveMember(fullName);
     }
 
     return {
@@ -5480,6 +5549,8 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
   });
 
   var summary = { total: results.length, ok: 0, warning: 0, error: 0 };
+  summary.pairs = results.filter(function(r) { return r.members; }).length;
+  summary.people = summary.total + summary.pairs;
   results.forEach(function(r) {
     if (r.level === 'ok') summary.ok++;
     else if (r.level === 'warning') summary.warning++;
@@ -5493,8 +5564,8 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
     }
   }
 
-  if (expectedCount && parseInt(expectedCount) !== summary.total) {
-    summary.expectedCountMismatch = 'Số VĐV/dòng dữ liệu import không khớp số VĐV kỳ vọng. Vui lòng kiểm tra lại danh sách trước khi ghi dữ liệu. (Đọc được ' + summary.total + ' dòng, kỳ vọng ' + expectedCount + ')';
+  if (expectedCount && parseInt(expectedCount) !== summary.people) {
+    summary.expectedCountMismatch = 'Số VĐV/dòng dữ liệu import không khớp số VĐV kỳ vọng. Vui lòng kiểm tra lại danh sách trước khi ghi dữ liệu. (Đọc được ' + summary.people + ' VĐV, kỳ vọng ' + expectedCount + ')';
   }
 
   return { results: results, summary: summary };
@@ -5507,7 +5578,7 @@ function renderImportPreviewTable(results) {
     var badgeText = r.level === 'error' ? 'Error' : (r.level === 'warning' ? 'Warning' : 'OK');
     html += '<tr>' +
       '<td>' + r.stt + '</td>' +
-      '<td>' + esc(r.full_name) + '</td>' +
+      '<td>' + (r.members ? '<span class="badge badge-blue">Cặp</span> ' : '') + esc(r.full_name) + '</td>' +
       '<td>' + esc(r.gender) + '</td>' +
       '<td>' + esc(String(r.amz_rating)) + '</td>' +
       '<td>' + esc(r.phone) + '</td>' +
@@ -5581,6 +5652,7 @@ function previewImportCSV() {
     bannerEl.style.background = 'rgba(34,197,94,0.12)'; bannerEl.style.color = 'var(--green)'; bannerEl.style.border = '1px solid var(--green)';
     bannerMsgs.unshift('✓ Toàn bộ dòng hợp lệ.');
   }
+  if (validated.summary.pairs) bannerMsgs.push('Nhận ra ' + validated.summary.pairs + ' cặp đã ghép sẵn: mỗi cặp sẽ thành một đội hai người.');
   bannerEl.innerHTML = bannerMsgs.map(function(m) { return esc(m); }).join('<br>');
 
   if (writeBtn) {
@@ -5601,6 +5673,15 @@ function computeImportWritePlan(results, mode, eventId) {
     if (r.level === 'error') {
       plan.blockedError++;
       plan.rows.push(Object.assign({}, r, { action: 'blocked_error' }));
+      return;
+    }
+    if (r.members) {
+      if (r.savedTeam) plan.skippedDuplicateRegistration++;
+      else {
+        plan.playersToCreate += r.members.filter(function(m) { return !m.id; }).length;
+        plan.registrationsToCreate++;
+      }
+      plan.rows.push(Object.assign({}, r, { action: r.savedTeam ? 'skip_duplicate_registration' : 'create_team' }));
       return;
     }
     var normName = normalizeImportName(r.full_name);
@@ -5632,7 +5713,7 @@ function computeImportWritePlan(results, mode, eventId) {
     }
   });
   plan.writableCount = plan.rows.filter(function(r) {
-    return r.action === 'create_player' || r.action === 'create_player_create_registration' || r.action === 'reuse_player_create_registration';
+    return r.action === 'create_team' || r.action === 'create_player' || r.action === 'create_player_create_registration' || r.action === 'reuse_player_create_registration';
   }).length;
   return plan;
 }
@@ -5705,6 +5786,22 @@ async function writeImportData() {
         var rRef2 = _fsdb.collection('registrations').doc();
         ops.push({ ref: rRef2, data: {
           event_id: eventId, player_1_id: r.existingPlayerId, player_2_id: null,
+          status: r.registration_status, payment_status: r.payment_status, checkin_status: 'pending', seed_number: null,
+          source: 'admin_import', import_batch_id: importBatchId, created_at: nowIso
+        }});
+      }
+      else if (r.action === 'create_team') {
+        var memberIds = r.members.map(function(m) {
+          if (m.id) return m.id;
+          var memberRef = _fsdb.collection('players').doc();
+          var contact = { phone: normalizePhone(m.phone), email: m.email, note: r.note };
+          var data = { full_name: m.name, gender: m.gender, amz_rating: parseFloat(m.amz_rating), club: r.club, source: 'admin_import', import_batch_id: importBatchId, created_at: nowIso };
+          ops.push({ ref: memberRef, data: _contactsAvailable ? data : Object.assign(data, contact) });
+          if (_contactsAvailable) ops.push({ ref: _fsdb.collection('player_contacts').doc(memberRef.id), data: contact });
+          return memberRef.id;
+        });
+        ops.push({ ref: _fsdb.collection('registrations').doc(), data: {
+          event_id: eventId, player_1_id: memberIds[0], player_2_id: memberIds[1],
           status: r.registration_status, payment_status: r.payment_status, checkin_status: 'pending', seed_number: null,
           source: 'admin_import', import_batch_id: importBatchId, created_at: nowIso
         }});
@@ -6604,9 +6701,11 @@ async function onPlayerFileChosen(input) {
     var res = playerTableToImportCSV(table, { defaultRating: document.getElementById('imp-default-rating').value });
     if (res.error) throw new Error(res.error);
     document.getElementById('imp-csv-text').value = res.csv;
+    var modeEl = document.getElementById('imp-mode');
+    if (modeEl.value === 'A' && parseImportCSV(res.csv).rows.some(function(r) { return splitPairName(r.full_name); })) { modeEl.value = 'B'; onImportModeChange(); }
     var labels = res.recognized.map(function(k) { return IMPORT_FIELD_LABELS[k] || k; });
     info.className = 'imp-file-info ok';
-    info.innerHTML = '✓ Đã đọc <strong>' + esc(file.name) + '</strong>: <strong>' + res.count + '</strong> VĐV.<br>' +
+    info.innerHTML = '✓ Đã đọc <strong>' + esc(file.name) + '</strong>: <strong>' + res.count + '</strong> dòng.<br>' +
       'Cột nhận ra: ' + esc(labels.join(', ')) +
       (res.ignored.length ? '<br>Cột bỏ qua: ' + esc(res.ignored.join(', ')) : '') +
       (res.ratingFilled ? '<br>Đã điền trình mặc định cho ' + res.ratingFilled + ' VĐV.' : '') +

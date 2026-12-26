@@ -6,7 +6,7 @@
    getTeamName, isDoublesEvent, eventTypeName, tournamentStatusName, tournamentStatusClass, statusLabel, formatDateDMY, syncDateDmyDisplay, eventsOfTournament, newDocId,
    openTournamentModal, deleteTournament, openEventModal, deleteEvent, approveWebReg, rejectWebReg, webRegPhotoHtml, webRegGender, confirmPayment, checkinReg, rejectReg2, deleteReg2, openReg2Modal,
    findOccupyingRegistrations, splitPlayerRecord, normalizePhone, validPhone, renderPlayers2, renderEloTable, renderRegistrations2, updateCounts2, populateTournamentSelects, updateAutoPairStatus, onImportModeChange, onImportTournamentChange,
-   getEventSettings, formatSummary, matchState, MATCH_STATE_LABELS, matchProgress, foldVietnamese, normalizeSeed, validateTournamentForm, buildTournamentSave, waitingTeamLabel, eventWaitingForKnockout, orphanRecords, BracketUI, MatchesUI */
+   getEventSettings, formatSummary, matchState, MATCH_STATE_LABELS, matchProgress, foldVietnamese, normalizeSeed, validateTournamentForm, buildTournamentSave, waitingTeamLabel, eventWaitingForKnockout, orphanRecords, splitPairName, pairMemberResolver, getPlayerNameById, BracketUI, MatchesUI */
 
 var TOUR_TABS = [{ id: 'teams', label: 'Đội' }, { id: 'bracket', label: 'Sơ đồ' }, { id: 'matches', label: 'Lịch & điểm' }, { id: 'standings', label: 'Xếp hạng' }];
 var EVENT_TYPES = ['mens_doubles', 'womens_doubles', 'mixed', 'mens_singles', 'womens_singles'];
@@ -216,7 +216,7 @@ function refreshTournamentPage() {
 
 // The pairing block is static HTML with its own state: it is only reset when the unpaired players change.
 function refreshPairing(ev) {
-  var single = ev && isDoublesEvent(ev.id) ? TourUI.activeRegs(ev.id).filter(function(r) { return !r.player_2_id; }) : [];
+  var single = ev && isDoublesEvent(ev.id) ? TourUI.activeRegs(ev.id).filter(function(r) { return !r.player_2_id && !splitPairName(getPlayerNameById(r.player_1_id)); }) : [];
   document.getElementById('autopair-block').hidden = !single.length || TourUI.state.tab !== 'teams';
   var key = ev ? ev.id + '|' + single.map(function(r) { return [r.id, r.status, r.payment_status].join(':'); }).join('|') : '';
   if (key === TourUI.pairKey) return;
@@ -254,6 +254,12 @@ function teamsTabHTML(ev) {
   if (web.length) {
     html += '<section class="card tour-block"><h2>Đơn từ website chờ duyệt (' + web.length + ')</h2><div class="web-list">' + web.map(function(w) { return webCardHTML(w); }).join('') + '</div></section>';
   }
+  var joined = joinedPairs(ev.id);
+  if (joined.length) {
+    html += '<section class="card tour-block"><h2>' + joined.length + ' cặp đang ghi thành một VĐV</h2><p class="tour-meta">Mỗi mục dưới đây có hai tên. Bấm nút để tách thành đội hai người, giữ nguyên thanh toán, check-in và hạt giống.</p><ul class="joined-list">' +
+      joined.map(function(r) { return '<li>' + esc(getPlayerNameById(r.player_1_id)) + '</li>'; }).join('') + '</ul>' +
+      '<div class="tour-actions"><button type="button" class="btn btn-primary" data-action="split-pairs"' + (TourUI.splitting ? ' disabled' : '') + '>Tách thành đội</button></div></section>';
+  }
   if (TourUI.hasBracket(ev.id)) {
     html += '<div class="hint-box">Sơ đồ đã chốt. Đội mới không tự vào bảng: muốn thêm đội vào thi đấu, hãy bấm "Chia lại từ đầu" ở tab Sơ đồ khi chưa có kết quả.</div>';
   }
@@ -275,6 +281,63 @@ function teamsTabHTML(ev) {
       '<td data-label="Việc khác"><details class="team-more"><summary class="btn btn-outline btn-sm" aria-label="' + esc('Thêm việc cho ' + name) + '">Thêm</summary><div>' + button('reg-edit', 'Sửa') + (active ? button('reg-reject', 'Từ chối') : '') + button('reg-delete', 'Xóa') + '</div></details></td></tr>';
   });
   return html + '</tbody></table></div></section>';
+}
+
+// Registrations whose only player is named after two people ("An - Bình").
+function joinedPairs(evId) {
+  return isDoublesEvent(evId) ? TourUI.activeRegs(evId).filter(function(r) { return !r.player_2_id && splitPairName(getPlayerNameById(r.player_1_id)); }) : [];
+}
+
+async function splitJoinedPairs(evId) {
+  if (TourUI.splitting) return;
+  var mixed = TourUI.event(evId).event_type === 'mixed';
+  var resolve = pairMemberResolver(players, registrations, evId);
+  var notes = [];
+  // At most 4 writes a pair, and a transaction takes 500.
+  var plan = joinedPairs(evId).slice(0, 100).map(function(reg) {
+    var player = players.find(function(p) { return p.id === reg.player_1_id; });
+    var elsewhere = registrations.some(function(r) { return r.id !== reg.id && (r.player_1_id === player.id || r.player_2_id === player.id); });
+    var members = splitPairName(playerName(player)).map(function(name) {
+      var found = resolve(name);
+      if (found.renamed) notes.push('"' + name + '" có trong hai cặp, người sau được ghi là "' + found.name + '".');
+      else if (found.id) notes.push('"' + found.name + '" đã có trong danh sách VĐV, sẽ dùng lại hồ sơ đó.');
+      return found;
+    });
+    return { reg: reg, player: player, members: members, rename: !members[0].id && !elsewhere };
+  });
+  if (!plan.length || !confirm('Tách ' + plan.length + ' mục thành ' + plan.length + ' đội hai người?' + (notes.length ? '\n\n' + notes.join('\n') : ''))) return;
+  TourUI.splitting = true;
+  showLoading(true);
+  try {
+    await _fsdb.runTransaction(async function(transaction) {
+      var refs = plan.map(function(x) { return _fsdb.collection('registrations').doc(x.reg.id); });
+      var fresh = await Promise.all(refs.map(function(ref) { return transaction.get(ref); }));
+      fresh.forEach(function(doc, i) {
+        var now = doc.exists ? doc.data() : null;
+        if (!now || now.player_2_id || now.player_1_id !== plan[i].player.id) throw new Error('đăng ký đã thay đổi trên máy khác, hãy tải lại trang');
+      });
+      plan.forEach(function(x, i) {
+        var gender = mixed ? '' : x.player.gender || '';
+        var ids = x.members.map(function(m, slot) {
+          if (m.id) return m.id;
+          if (!slot && x.rename) {
+            transaction.update(_fsdb.collection('players').doc(x.player.id), { full_name: m.name, gender: gender });
+            return x.player.id;
+          }
+          var ref = _fsdb.collection('players').doc();
+          transaction.set(ref, { full_name: m.name, gender: gender, amz_rating: x.player.amz_rating == null ? null : x.player.amz_rating, club: x.player.club || '', elo_score: 1000, created_at: new Date().toISOString() });
+          return ref.id;
+        });
+        transaction.update(refs[i], { player_1_id: ids[0], player_2_id: ids[1] });
+      });
+    });
+    toast('Đã tách thành ' + plan.length + ' đội');
+    await loadAll();
+  } catch (e) { showToastError('Chưa tách được: ' + e.message); } finally {
+    TourUI.splitting = false;
+    showLoading(false);
+    refreshTournamentPage();
+  }
 }
 
 async function saveSeed(input) {
@@ -598,6 +661,7 @@ Object.assign(TourUI.actions, {
   'reg-reject': function(d) { rejectReg2(d.id); },
   'reg-delete': function(d) { deleteReg2(d.id); },
   'team-add': function() { openTeamModal(TourUI.state.eventId); },
+  'split-pairs': function() { return splitJoinedPairs(TourUI.state.eventId); },
   'team-import': function() {
     goPage('import');
     document.getElementById('imp-mode').value = 'B';
