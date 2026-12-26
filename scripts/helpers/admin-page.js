@@ -8,7 +8,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const ADMIN_HTML = path.join(__dirname, '..', '..', 'admin.html');
-const DRAW_CORE = path.join(__dirname, '..', '..', 'js', 'admin-draw-core.js');
+const SCRIPTS = path.join(__dirname, '..', '..', 'js');
 
 function sampleData() {
   const names = ['Nguyễn Văn An', 'Trần Thị Bình', 'Lê Hoàng Cường', 'Phạm Minh Đức', 'Võ Thị Ánh Ngọc', 'Đặng Quốc Hưng', 'Bùi Thanh Hà', 'Hồ Ngọc Khánh'];
@@ -51,12 +51,14 @@ function sampleData() {
 // transaction applies all its writes or none, and a transaction may not read after its first write.
 // Tests edit window.__store to act as another device and set window.__offline to cut the network.
 // window.__beforeCommit runs once just before the next batch or transaction; window.__loseReply makes the
-// next transaction commit, lose the answer and run again, as the real SDK does.
+// next transaction commit, lose the answer and run again, as the real SDK does. window.__delay (ms) slows
+// every write. Queries return documents by id, not in the order they were added.
 function firebaseStub(store) {
   window.__writes = [];
   window.__store = store;
   window.__offline = false;
   let nextId = 0;
+  const slow = () => window.__delay && new Promise((resolve) => setTimeout(resolve, window.__delay));
   const online = () => { if (window.__offline) throw new Error('mất mạng (giả lập)'); };
   const rows = (col) => (store[col] = store[col] || []);
   const find = (ref) => rows(ref.col).find((x) => x.id === ref.id);
@@ -82,8 +84,8 @@ function firebaseStub(store) {
       col, id,
       collection: (sub) => collection(col + '/' + id + '/' + sub),
       get: async () => { online(); return snapshot(ref); },
-      set: async (data) => commit([{ op: 'set', ref, data }]),
-      update: async (data) => commit([{ op: 'update', ref, data }]),
+      set: async (data) => { await slow(); commit([{ op: 'set', ref, data }]); },
+      update: async (data) => { await slow(); commit([{ op: 'update', ref, data }]); },
       delete: async () => commit([{ op: 'delete', ref }]),
     };
     return ref;
@@ -94,11 +96,11 @@ function firebaseStub(store) {
       if (op !== '==') throw new Error('where chỉ hỗ trợ ==');
       return query(col, (row) => matches(row) && row[field] === value);
     },
-    get: async () => { online(); return { docs: rows(col).filter(matches).map((row) => ({ id: row.id, ref: docRef(col, row.id), data: () => withoutId(row) })) }; },
+    get: async () => { online(); return { docs: rows(col).filter(matches).sort((a, b) => (a.id < b.id ? -1 : 1)).map((row) => ({ id: row.id, ref: docRef(col, row.id), data: () => withoutId(row) })) }; },
   });
   const collection = (col) => Object.assign(query(col, () => true), {
     doc: (id) => docRef(col, id || 'new' + nextId++),
-    add: async (data) => { const ref = docRef(col, 'new' + nextId++); commit([{ op: 'add', ref, data }]); return ref; },
+    add: async (data) => { const ref = docRef(col, 'new' + nextId++); await slow(); commit([{ op: 'add', ref, data }]); return ref; },
   });
   const writer = (ops) => ({
     set: (ref, data) => { ops.push({ op: 'set', ref, data }); },
@@ -108,6 +110,7 @@ function firebaseStub(store) {
   const interleave = () => { const other = window.__beforeCommit; window.__beforeCommit = null; if (other) other(); };
   const batch = () => { const ops = []; return Object.assign(writer(ops), { commit: async () => { interleave(); commit(ops); } }); };
   const runTransaction = async (fn) => {
+    await slow();
     online();
     interleave();
     const ops = [];
@@ -144,7 +147,11 @@ async function openAdmin({ width, height, data, drawCoreStatus = 200 }) {
   await page.route('**/*', (route) => {
     const url = route.request().url();
     if (url === 'http://amz.test/admin.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(ADMIN_HTML, 'utf8') });
-    if (url === 'http://amz.test/js/admin-draw-core.js') return route.fulfill({ status: drawCoreStatus, contentType: 'text/javascript; charset=utf-8', body: drawCoreStatus === 200 ? fs.readFileSync(DRAW_CORE, 'utf8') : '' });
+    const script = /^http:\/\/amz\.test\/js\/(admin-(?:draw-core|tournament|bracket)\.js)$/.exec(url);
+    if (script) {
+      const status = script[1] === 'admin-draw-core.js' ? drawCoreStatus : 200;
+      return route.fulfill({ status, contentType: 'text/javascript; charset=utf-8', body: status === 200 ? fs.readFileSync(path.join(SCRIPTS, script[1]), 'utf8') : '' });
+    }
     if (url.includes('firebase-app-compat')) return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: stub });
     if (url.includes('firebasejs')) return route.fulfill({ contentType: 'text/javascript', body: '' });
     if (url.startsWith('http://amz.test/data/videos.json')) return route.fulfill({ contentType: 'application/json', body: '{"videos":[]}' });

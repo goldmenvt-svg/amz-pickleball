@@ -571,5 +571,83 @@ check('loại trực tiếp: không tạo bảng, ghi luôn vòng loại', () =>
     'round_index', 'round_type', 'scheduled_time', 'score_a', 'score_b', 'status', 'team_a_id', 'team_b_id', 'winner_id']);
 });
 
+// ---- Trang giải ----
+check('dòng tóm tắt theo thể thức', () => {
+  const s = (ev, n, g) => h.formatSummary(h.getEventSettings(ev), n, g);
+  assert.strictEqual(s({}, 12, 3), '12 đội · Vòng bảng (3 bảng) → Loại trực tiếp');
+  assert.strictEqual(s({}, 12, 0), '12 đội · Vòng bảng → Loại trực tiếp');
+  assert.strictEqual(s({ format: 'round_robin', third_place: true }, 6, 1), '6 đội · Vòng tròn');
+  assert.strictEqual(s({ format: KO, third_place: true }, 16, 0), '16 đội · Loại trực tiếp · Có tranh hạng 3');
+});
+check('trạng thái trận và tiến độ', () => {
+  const list = [
+    { status: 'scheduled', team_a_id: 'a', team_b_id: null },
+    { status: 'scheduled', team_a_id: 'a', team_b_id: 'b' },
+    { status: 'completed', team_a_id: 'a', team_b_id: 'b' },
+  ];
+  deq(list.map((m) => h.matchState(m)), ['waiting', 'ready', 'done']);
+  deq(h.MATCH_STATE_LABELS, { waiting: 'Chờ đội', ready: 'Sẵn sàng', done: 'Đã xong' });
+  deq(h.matchProgress(list), { done: 1, total: 3 });
+  deq(h.matchProgress([]), { done: 0, total: 0 });
+});
+check('cột sơ đồ: thứ tự vòng, vị trí trong vòng, hạng 3 đứng riêng', () => {
+  const saved = saveOf(draftOf({ format: KO, teams: makeTeams(8) }), true).matches.map((m) => ({ id: m.id, ...m.data }));
+  const r = plain(h.knockoutColumns(saved.slice().reverse()));
+  deq(r.columns.map((c) => [c.roundType, c.matches.length]), [['quarterfinal', 4], ['semifinal', 2], ['final', 1]]);
+  const pos = r.columns[0].matches.map((m) => m.bracket_pos);
+  deq(pos, pos.slice().sort((a, b) => a - b));
+  assert.strictEqual(r.thirdPlace.round_type, 'third_place');
+});
+check('cột sơ đồ của giải cũ thiếu round_index vẫn đúng thứ tự', () => {
+  const old = [{ id: 'g', round_type: 'group' }, { id: 'f', round_type: 'final' }, { id: 's1', round_type: 'semifinal' }, { id: 's2', round_type: 'semifinal' }];
+  const r = plain(h.knockoutColumns(old));
+  deq(r.columns.map((c) => c.matches.map((m) => m.id)), [['s1', 's2'], ['f']]);
+  assert.strictEqual(r.thirdPlace, null);
+});
+check('khung vòng loại dự kiến khớp cách ghép thật', () => {
+  const r = plain(h.previewGroupKnockout(2, h.getEventSettings({ third_place: true })));
+  deq(r.slice(0, 2).map((m) => [m.a, m.b]), [['Nhất bảng A', 'Nhì bảng B'], ['Nhất bảng B', 'Nhì bảng A']]);
+  deq(r.slice(2), [{ round_type: 'final', a: null, b: null }, { round_type: 'third_place', a: null, b: null }]);
+  deq(plain(h.previewGroupKnockout(1, h.getEventSettings({}))).slice(0, 2).map((m) => [m.a, m.b]), [['Nhất bảng A', 'Hạng 4 bảng A'], ['Nhì bảng A', 'Hạng 3 bảng A']]);
+  const three = plain(h.previewGroupKnockout(3, h.getEventSettings({})));
+  assert.strictEqual(three.filter((m) => m.round_type === 'semifinal' && m.a).length, 2, 'hai đội được miễn vòng 1 nằm sẵn ở bán kết');
+});
+check('tìm tên không phân biệt dấu', () => {
+  assert.strictEqual(h.foldVietnamese('  ĐẶNG  Quốc Hưng '), 'dang quoc hung');
+  assert.strictEqual(h.foldVietnamese(null), '');
+});
+check('kiểm phiếu tạo giải chỉ đúng bước và ô bị thiếu', () => {
+  const ev = { event_type: 'mixed', name: 'Đôi nam nữ', format: KO };
+  const ok = { name: 'Giải A', start_date: '2027-01-15', end_date: '', court_count: 8, events: [ev] };
+  const v = (o) => { const r = h.validateTournamentForm({ ...ok, ...o }); assert.strictEqual(!!r.reason, !r.ok); return [r.ok, r.step, r.field]; };
+  deq(v({}), [true, null, null]);
+  deq(v({ name: ' ' }), [false, 1, 'name']);
+  deq(v({ start_date: '' }), [false, 1, 'start_date']);
+  deq(v({ end_date: '2027-01-14' }), [false, 1, 'end_date']);
+  deq(v({ court_count: 0 }), [false, 1, 'court_count']);
+  deq(v({ events: [] }), [false, 2, 'events']);
+  deq(v({ events: [{ ...ev, name: '' }] }), [false, 2, 'events.0.name']);
+  deq(v({ events: [{ ...ev, rating_min: 4, rating_max: 3 }] }), [false, 2, 'events.0.rating_min']);
+  deq(v({ events: [ev, { ...ev, name: ' đôi NAM nữ' }] }), [false, 2, 'events.1.name'], 'trùng tên nội dung');
+});
+check('bản ghi tạo giải', () => {
+  const form = { name: ' Giải A ', start_date: '2027-01-15', court_count: 8, status: 'open', events: [
+    { event_type: 'mixed', name: 'Đôi nam nữ', format: 'groups_knockout', third_place: true },
+    { event_type: 'mens_singles', name: ' Đơn nam ', format: 'round_robin', third_place: true, entry_fee: 200000, max_players: 8, rating_min: 3, rating_max: 3.5 },
+  ] };
+  const r = plain(h.buildTournamentSave(form, { tournament: 't1', events: ['e1', 'e2'] }, 'NOW'));
+  deq(r.tournament, { id: 't1', data: { name: 'Giải A', start_date: '2027-01-15', end_date: '2027-01-15', venue: 'Sân AMZ Pickleball', court_count: 8, status: 'open', description: '', created_at: 'NOW' } });
+  deq(r.events, [
+    { id: 'e1', data: { tournament_id: 't1', name: 'Đôi nam nữ', event_type: 'mixed', status: 'open', rating_min: null, rating_max: null, max_players: null, entry_fee: 0, format: 'groups_knockout', third_place: true, advance_per_group: 2 } },
+    { id: 'e2', data: { tournament_id: 't1', name: 'Đơn nam', event_type: 'mens_singles', status: 'open', rating_min: 3, rating_max: 3.5, max_players: 8, entry_fee: 200000, format: 'round_robin', third_place: false, advance_per_group: 2 } },
+  ]);
+});
+check('bản chốt ghi số đội đi tiếp khi chia bảng', () => {
+  const draft = draftOf({ format: 'groups_knockout', teams: makeTeams(8), groupCount: 2 });
+  const save = (o) => plain(h.buildDrawSave(draft, { eventId: 'e1', revision: 1, thirdPlace: false, newId: counter(), ...o })).eventUpdate;
+  assert.strictEqual(save({ advancePerGroup: 1 }).advance_per_group, 1);
+  assert.strictEqual('advance_per_group' in save({}), false);
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed`);
 if (failCount > 0) process.exit(1);

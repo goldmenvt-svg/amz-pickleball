@@ -2,7 +2,7 @@
 // Browser tests for admin.html against an in-memory Firebase stand-in (no live services).
 // Usage: node scripts/admin-ui.test.js
 
-/* global window, document, innerWidth, getComputedStyle, goPage, matches, openReg2Modal, saveReg2, submitScore, renderScores, _scoreDrafts, rejectWebReg, getConfirmedTeamsForDraw, registrations, generateBracketPreview, confirmBracket, resetBracket, generateKnockout, events, groups */
+/* global window, document, innerWidth, getComputedStyle, goPage, matches, openReg2Modal, saveReg2, submitScore, renderScores, _scoreDrafts, rejectWebReg, getConfirmedTeamsForDraw, registrations, openTournamentPage, drawTeams, confirmDraw, resetBracket, generateKnockout, events, groups */
 
 const assert = require('assert');
 const { openAdmin, closeBrowser, sampleData } = require('./helpers/admin-page');
@@ -177,67 +177,66 @@ function withSchedule(times) {
   });
 
   const drawData = { data: { registrations: seeded, matches: [], groups: [] } };
-  const previewDraw = (page) => page.evaluate(() => goPage('bracket'))
-    .then(() => page.waitForSelector('#btn-gen-bracket:enabled'))
-    .then(() => page.click('#btn-gen-bracket'))
-    .then(() => page.waitForSelector('#bracket-preview', { state: 'visible' }));
+  const previewDraw = (page) => page.evaluate(() => openTournamentPage('t1', 'e1', 'bracket'))
+    .then(() => page.click('[data-action="draw"]'))
+    .then(() => page.waitForSelector('[data-action="confirm-draw"]'));
   const groupWrites = (page) => page.evaluate(() => window.__writes.filter((w) => w.col === 'groups').length);
   check('chốt bảng khi danh sách không đổi', drawData, async (page) => {
     await previewDraw(page);
-    await page.evaluate(() => confirmBracket());
+    await page.evaluate(() => confirmDraw());
     assert.strictEqual(await groupWrites(page), 1);
   });
   check('bốc lại bị trùng hạt giống thì bản bốc cũ không chốt được nữa', drawData, async (page) => {
     await previewDraw(page);
-    await page.evaluate(async () => { registrations.find((r) => r.id === 'r1').seed_number = 1; generateBracketPreview(); await confirmBracket(); });
-    assert.strictEqual(await page.isVisible('#bracket-preview'), false);
+    await page.evaluate(async () => { registrations.find((r) => r.id === 'r1').seed_number = 1; drawTeams(); await confirmDraw(); });
+    assert.strictEqual(await page.isVisible('[data-action="confirm-draw"]'), false);
     assert.strictEqual(await groupWrites(page), 0);
   });
   check('đổi hạt giống sau khi bốc thì phải bốc lại mới chốt được', drawData, async (page) => {
     await previewDraw(page);
-    await page.evaluate(async () => { registrations.find((r) => r.id === 'r1').seed_number = 2; await confirmBracket(); });
+    await page.evaluate(async () => { registrations.find((r) => r.id === 'r1').seed_number = 2; await confirmDraw(); });
     assert.strictEqual(await groupWrites(page), 0);
-    assert.strictEqual(await page.isVisible('#bracket-preview'), false);
+    assert.strictEqual(await page.isVisible('[data-action="confirm-draw"]'), false);
   });
 
   // ---- Dữ liệu đổi ở máy khác ----
   const toastText = (page) => page.textContent('#toast');
   check('chốt bảng ghi mã, cách xếp và số lần bốc', drawData, async (page) => {
     await previewDraw(page);
-    await page.evaluate(() => confirmBracket());
+    await page.evaluate(() => confirmDraw());
     const ev = await page.evaluate(() => window.__store.events[0]);
     assert.strictEqual(ev.bracket_revision, 1);
     assert.strictEqual(ev.draw_method, 'seeded');
     assert.strictEqual(ev.draw_adjusted, false);
     assert.match(ev.draw_seed, /^\w{4}-\w{4}$/);
     assert.strictEqual(await page.evaluate(() => window.__store.matches.length), 6);
-    assert.match(await toastText(page), /Đã chốt 1 bảng, 6 trận/);
+    assert.match(await toastText(page), /Đã chốt và tạo 6 trận/);
   });
   check('máy khác đã chốt: không ghi gì và báo', drawData, async (page) => {
     await previewDraw(page);
-    await page.evaluate(async () => { window.__store.events[0].bracket_revision = 1; await confirmBracket(); });
+    await page.evaluate(async () => { window.__store.events[0].bracket_revision = 1; await confirmDraw(); });
     assert.strictEqual(await groupWrites(page), 0);
     assert.match(await toastText(page), /Dữ liệu đã đổi ở máy khác/);
-    assert.strictEqual(await page.isVisible('#bracket-preview'), false);
+    assert.strictEqual(await page.isVisible('[data-action="confirm-draw"]'), false);
     assert.strictEqual(await page.evaluate(() => events[0].bracket_revision), 1);
   });
   check('máy khác thêm một đội: không ghi gì và báo', drawData, async (page) => {
     await previewDraw(page);
     await page.evaluate(async () => {
       window.__store.registrations.push({ id: 'r9', event_id: 'e1', player_1_id: 'p0', player_2_id: 'p3', status: 'confirmed' });
-      await confirmBracket();
+      await confirmDraw();
     });
     assert.strictEqual(await groupWrites(page), 0);
     assert.match(await toastText(page), /Dữ liệu đã đổi ở máy khác/);
-    assert.strictEqual(await page.textContent('#bracket-team-count'), '5');
+    assert.match(await page.innerText('#tour-body'), /5 đội đã xác nhận/);
   });
   check('mất mạng lúc chốt: không ghi gì, bản bốc còn đó để thử lại', drawData, async (page) => {
     await previewDraw(page);
-    await page.evaluate(async () => { window.__offline = true; await confirmBracket(); });
+    await page.evaluate(async () => { window.__offline = true; await confirmDraw(); });
     assert.strictEqual(await groupWrites(page), 0);
     assert.match(await toastText(page), /chưa có gì được lưu/);
-    assert.strictEqual(await page.isVisible('#bracket-preview'), true);
-    await page.evaluate(async () => { window.__offline = false; await confirmBracket(); });
+    assert.strictEqual(await page.isVisible('[data-action="confirm-draw"]'), true);
+    await page.evaluate(async () => { window.__offline = false; await confirmDraw(); });
     assert.strictEqual(await groupWrites(page), 1);
   });
 
@@ -287,9 +286,9 @@ function withSchedule(times) {
   check('máy khác đã nhập điểm: chia lại từ đầu bị từ chối, trận còn nguyên', drawData, async (page) => {
     await previewDraw(page);
     await page.evaluate(async () => {
-      await confirmBracket();
+      await confirmDraw();
       Object.assign(window.__store.matches[0], { status: 'completed', score_a: 11, score_b: 3, winner_id: window.__store.matches[0].team_a_id });
-      await resetBracket();
+      await resetBracket('e1');
     });
     assert.strictEqual(await page.evaluate(() => window.__store.matches.length), 6);
     assert.ok(page.dialogs.some((m) => /Không thể reset bảng đấu/.test(m)));
@@ -297,15 +296,15 @@ function withSchedule(times) {
   });
   check('chia lại từ đầu xóa hết trận và bảng khi chưa có kết quả', drawData, async (page) => {
     await previewDraw(page);
-    await page.evaluate(async () => { await confirmBracket(); await resetBracket(); });
+    await page.evaluate(async () => { await confirmDraw(); await resetBracket('e1'); });
     assert.deepStrictEqual(await page.evaluate(() => [window.__store.matches.length, window.__store.groups.length, matches.length, groups.length]), [0, 0, 0, 0]);
-    await page.click('#btn-gen-bracket');
-    await page.evaluate(() => confirmBracket());
+    await page.click('[data-action="draw"]');
+    await page.evaluate(() => confirmDraw());
     assert.strictEqual(await page.evaluate(() => window.__store.events[0].bracket_revision), 2);
   });
   check('mất mạng lúc chia lại: không xóa gì', drawData, async (page) => {
     await previewDraw(page);
-    await page.evaluate(async () => { await confirmBracket(); window.__offline = true; await resetBracket(); });
+    await page.evaluate(async () => { await confirmDraw(); window.__offline = true; await resetBracket('e1'); });
     assert.deepStrictEqual(await page.evaluate(() => [window.__store.matches.length, matches.length]), [6, 6]);
   });
   check('lịch hiện tên vòng bằng tiếng Việt', finished({ advance_per_group: 1, third_place: true }), async (page) => {
@@ -410,10 +409,8 @@ function withSchedule(times) {
     return { data: Object.assign({}, data, { groups: [], matches: [] }) };
   };
   const fullRun = (knockoutRoundsExpected) => async (page) => {
-    await page.evaluate(() => goPage('bracket'));
-    await page.waitForSelector('#btn-gen-bracket:enabled');
-    await page.click('#btn-gen-bracket');
-    await page.evaluate(() => confirmBracket());
+    await previewDraw(page);
+    await page.evaluate(() => confirmDraw());
     await openFinished(page);
     await playAll(page);
     await page.evaluate(() => generateKnockout());
@@ -429,12 +426,12 @@ function withSchedule(times) {
   check('đi trọn giải cũ không có trường mới', fullData({}), fullRun(['semifinal', 'semifinal', 'final']));
 
   // ---- Hai máy thao tác cùng lúc ----
-  const confirmed = async (page) => { await previewDraw(page); await page.evaluate(() => confirmBracket()); };
+  const confirmed = async (page) => { await previewDraw(page); await page.evaluate(() => confirmDraw()); };
   check('máy khác lưu điểm ngay trước lúc xóa: không trận nào bị xóa', drawData, async (page) => {
     await confirmed(page);
     await page.evaluate(async () => {
       window.__beforeCommit = () => Object.assign(window.__store.matches[0], { status: 'completed', score_a: 11, score_b: 3, winner_id: window.__store.matches[0].team_a_id });
-      await resetBracket();
+      await resetBracket('e1');
     });
     assert.deepStrictEqual(await page.evaluate(() => [window.__store.matches.length, window.__store.groups.length]), [6, 1]);
     assert.match(await toastText(page), /Dữ liệu đã đổi ở máy khác/);
@@ -442,14 +439,14 @@ function withSchedule(times) {
   });
   check('máy khác đã chia lại và chốt bản mới: bản mới không bị xóa', drawData, async (page) => {
     await confirmed(page);
-    await page.evaluate(async () => { window.__store.events[0].bracket_revision = 2; await resetBracket(); });
+    await page.evaluate(async () => { window.__store.events[0].bracket_revision = 2; await resetBracket('e1'); });
     assert.strictEqual(await page.evaluate(() => window.__store.matches.length), 6);
     assert.match(await toastText(page), /Dữ liệu đã đổi ở máy khác/);
   });
   check('đã lưu nhưng mất phản hồi: báo đã chốt, không báo máy khác đổi', drawData, async (page) => {
     await previewDraw(page);
-    await page.evaluate(async () => { window.__loseReply = true; await confirmBracket(); });
-    assert.match(await toastText(page), /Đã chốt 1 bảng/);
+    await page.evaluate(async () => { window.__loseReply = true; await confirmDraw(); });
+    assert.match(await toastText(page), /Đã chốt và tạo 6 trận/);
     assert.deepStrictEqual(await page.evaluate(() => [window.__store.matches.length, matches.length]), [6, 6]);
   });
   check('ô chưa có đội trong lịch ghi bằng tiếng Việt', finished({ advance_per_group: 1, third_place: true }), async (page) => {

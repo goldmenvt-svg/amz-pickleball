@@ -15,14 +15,17 @@ function check(label, fn) {
 }
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
-check('tệp bốc thăm nằm sau lớp mật khẩu như admin.html', () => {
-  assert.match(read('middleware.js'), /matcher:\s*\[[^\]]*'\/js\/admin-draw-core\.js'/);
+const adminScripts = fs.readdirSync(path.join(__dirname, '..', 'js')).filter((name) => name.startsWith('admin-'));
+check('mọi tệp của admin nằm sau lớp mật khẩu như admin.html', () => {
+  assert.strictEqual(adminScripts.length, 3);
+  const matcher = /matcher:\s*\[([^\]]*)\]/.exec(read('middleware.js'))[1];
+  for (const name of adminScripts) assert.ok(matcher.includes(`'/js/${name}'`), name);
 });
 check('service worker không lưu tệp của admin', () => {
   assert.ok(read('sw.js').includes("url.pathname.startsWith('/js/admin-')"));
 });
-check('admin.html nạp tệp bốc thăm bằng đường dẫn tuyệt đối và báo khi lỗi', () => {
-  assert.match(read('admin.html'), /<script src="\/js\/admin-draw-core\.js" onerror="[^"]+"><\/script>/);
+check('admin.html nạp từng tệp bằng đường dẫn tuyệt đối và báo khi lỗi', () => {
+  for (const name of adminScripts) assert.match(read('admin.html'), new RegExp(`<script src="/js/${name}" onerror="[^"]+"></script>`), name);
 });
 check('không còn bản sao hàm bốc thăm trong admin.html', () => {
   const html = read('admin.html');
