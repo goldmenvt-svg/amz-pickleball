@@ -100,6 +100,25 @@ check('planGroupDraw reports unavoidable club clashes instead of failing', () =>
   assert.ok(r.clubConflicts.length >= 1);
 });
 
+check('hạt giống đứng đầu bảng dù Elo thấp', () => {
+  const teams = makeTeams(8); teams[7].seed = 1; teams[5].seed = 2;
+  const r = h.planGroupDraw({ teams, groupCount: 2, seed: 'S1', avoidSameClub: false });
+  deq(r.groups.map((g) => g.teamIds[0]), ['t08', 't06']);
+});
+
+check('hạt giống 0, rỗng, chữ coi như không có', () => {
+  const teams = makeTeams(4); teams[1].seed = 0; teams[2].seed = ''; teams[3].seed = 'x';
+  deq(h.orderTeamsForDraw(teams).map((t) => t.id), ['t01', 't02', 't03', 't04']);
+  deq(h.findDuplicateSeeds(teams), []);
+});
+
+check('trùng hạt giống thì không bốc thăm', () => {
+  const teams = makeTeams(8); teams[0].seed = 1; teams[3].seed = 1;
+  const r = h.planGroupDraw({ teams, groupCount: 2, seed: 'S1', avoidSameClub: false });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.reason, /Trùng số hạt giống: 1/);
+});
+
 check('planGroupDraw rejects an invalid group count', () => {
   assert.strictEqual(h.planGroupDraw({ teams: makeTeams(5), groupCount: 3, seed: 'x' }).ok, false);
 });
