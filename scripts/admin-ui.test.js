@@ -2,7 +2,7 @@
 // Browser tests for admin.html against an in-memory Firebase stand-in (no live services).
 // Usage: node scripts/admin-ui.test.js
 
-/* global window, document, innerWidth, getComputedStyle, goPage, matches, openReg2Modal, saveReg2, saveRowScore, renderScores, _scoreDrafts, rejectWebReg, getConfirmedTeamsForDraw, registrations, openTournamentPage, drawTeams, confirmDraw, resetBracket, generateKnockout, events, groups */
+/* global window, document, innerWidth, getComputedStyle, goPage, matches, openReg2Modal, saveReg2, saveRowScore, renderScores, _scoreDrafts, rejectWebReg, getConfirmedTeamsForDraw, registrations, openTournamentPage, drawTeams, confirmDraw, resetBracket, generateKnockout, events, groups, writeImportData, planPairs, getEligiblePlayersForPairing, updateAutoPairStatus, openPlayerModal */
 
 const assert = require('assert');
 const { openAdmin, closeBrowser, sampleData } = require('./helpers/admin-page');
@@ -450,6 +450,51 @@ const stubScoreCommit = (page, fails) => page.evaluate((shouldFail) => {
     await openScores(page);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.deepStrictEqual(await page.$$eval('#scores-container button, #scores-container input', (els) => els.filter((e) => e.offsetHeight < 44 || e.offsetWidth < 44).map((e) => e.className)), []);
+  });
+
+  const importFile = (rows) => ({
+    name: 'danh-sach.csv', mimeType: 'text/csv',
+    buffer: Buffer.from(['Họ và tên,Giới tính,Trình'].concat(rows).join('\n'), 'utf8'),
+  });
+  const chooseImport = async (page, rows) => {
+    await page.evaluate(() => goPage('import'));
+    await page.setInputFiles('#imp-file', importFile(rows));
+    await page.waitForSelector('#imp-preview-table tr');
+  };
+  check('nhập danh sách: để trống giới tính vẫn hợp lệ và ghi được', {}, async (page) => {
+    await chooseImport(page, ['Người Mới Một,,3.5', 'Người Mới Hai,Nữ,3.0']);
+    assert.strictEqual(await page.textContent('#imp-sum-ok'), '2');
+    assert.strictEqual(await page.isDisabled('#btn-import-write'), false);
+    await page.evaluate(() => writeImportData());
+    const saved = await page.evaluate(() => window.__store.players.filter((p) => /^Người Mới/.test(p.full_name)).map((p) => p.gender));
+    assert.deepStrictEqual(saved, ['', 'female']);
+  });
+  check('nhập danh sách: giới tính ghi sai vẫn báo lỗi', {}, async (page) => {
+    await chooseImport(page, ['Người Mới Một,Khác,3.5']);
+    assert.strictEqual(await page.textContent('#imp-sum-err'), '1');
+    assert.match(await page.textContent('#imp-preview-table'), /Nam, Nữ hoặc để trống/);
+  });
+  const noGender = (type) => {
+    const base = sampleData();
+    return { data: {
+      players: [0, 1].map((i) => ({ id: 'p' + i, full_name: 'VĐV ' + i, gender: '', amz_rating: 3 })),
+      events: [Object.assign({}, base.events[0], { event_type: type })],
+      registrations: [0, 1].map((i) => ({ id: 'r' + i, event_id: 'e1', player_1_id: 'p' + i, player_2_id: null, status: 'confirmed', payment_status: 'paid' })),
+      groups: [], matches: [],
+    } };
+  };
+  const pairs = (page) => page.evaluate(() => planPairs(getEligiblePlayersForPairing('e1'), { seed: 's', eventType: events[0].event_type }).pairs.map((p) => p.gender_adjustment));
+  check('ghép cặp đôi nam: thiếu giới tính thì hiểu theo nội dung', noGender('mens_doubles'), async (page) => {
+    assert.deepStrictEqual(await pairs(page), [0.3]);
+    await page.evaluate(() => updateAutoPairStatus('e1'));
+    assert.match(await page.textContent('#autopair-status'), /Thiếu giới tính: 0/);
+  });
+  check('ghép cặp đôi nam nữ: thiếu giới tính thì chưa ghép', noGender('mixed'), async (page) => {
+    assert.deepStrictEqual(await pairs(page), []);
+  });
+  check('sửa VĐV chưa có giới tính: không tự đổi thành Nam', noGender('mixed'), async (page) => {
+    await page.evaluate(() => openPlayerModal('p0'));
+    assert.strictEqual(await page.inputValue('#p-gender'), '');
   });
 
   check('tệp bốc thăm không tải được: hiện thông báo', { drawCoreStatus: 401 }, async (page) => {

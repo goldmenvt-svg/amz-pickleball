@@ -1202,11 +1202,11 @@ var _fsdb = firebase.firestore();
               <input class="form-input" id="imp-default-rating" inputmode="decimal" placeholder="VD: 3.0">
             </div>
           </div>
-          <p class="imp-file-hint">Nhận file <strong>.xlsx</strong> hoặc <strong>.csv</strong>. Dòng tiêu đề nên có các cột: <strong>Họ tên</strong> (hoặc Họ + Tên), <strong>Giới tính</strong> (Nam/Nữ), <strong>Trình</strong>; không bắt buộc: SĐT, Email, CLB, Ghi chú. Cột STT và cột lạ sẽ được bỏ qua.</p>
+          <p class="imp-file-hint">Nhận file <strong>.xlsx</strong> hoặc <strong>.csv</strong>. Dòng tiêu đề nên có các cột: <strong>Họ tên</strong> (hoặc Họ + Tên), <strong>Trình</strong>; không bắt buộc: Giới tính (Nam/Nữ), SĐT, Email, CLB, Ghi chú. Cột STT và cột lạ sẽ được bỏ qua.</p>
           <div id="imp-file-info" class="imp-file-info" role="status"></div>
           <details class="imp-paste">
             <summary>Hoặc dán dữ liệu CSV bằng tay</summary>
-          <div class="hint-box" id="imp-csv-template">Chế độ A — cột bắt buộc: full_name,gender,amz_rating; không bắt buộc: phone,email,note,club</div>
+          <div class="hint-box" id="imp-csv-template">Chế độ A — cột bắt buộc: full_name,amz_rating; không bắt buộc: gender,phone,email,note,club</div>
           <textarea class="form-textarea" id="imp-csv-text" rows="8" style="width:100%;font-family:monospace;font-size:12px;margin-top:10px;min-height:160px;" placeholder="Dán CSV có header row vào đây, ví dụ:&#10;full_name,gender,amz_rating,phone,email,note,club&#10;TEST_VDV_01,male,3.5,,,,AMZ"></textarea>
           </details>
           <button class="btn btn-primary" style="width:100%;margin-top:12px;" onclick="previewImportCSV()">Kiểm tra danh sách</button>
@@ -1290,6 +1290,7 @@ var _fsdb = firebase.firestore();
         <div class="form-group">
           <label class="form-label">Giới tính</label>
           <select class="form-select" id="p-gender">
+            <option value="">Chưa chọn</option>
             <option value="male">Nam</option>
             <option value="female">Nữ</option>
           </select>
@@ -1678,6 +1679,7 @@ function isDoublesEvent(eventId) {
 
 // Lấy danh sách registration cá nhân đủ điều kiện đưa vào auto pairing cho 1 event_id.
 function getEligiblePlayersForPairing(eventId) {
+  var eventGender = webRegGender(events.find(function(e) { return e.id === eventId; }));
   return registrations.filter(function(r) {
     if (r.event_id !== eventId) return false;
     if (r.player_2_id) return false;
@@ -1686,16 +1688,17 @@ function getEligiblePlayersForPairing(eventId) {
     if (!r.player_1_id) return false;
     var p = players.find(function(pl) { return pl.id === r.player_1_id; });
     if (!p) return false;
-    if (!p.gender) return false;
+    if (!p.gender && !eventGender) return false;
     if (p.amz_rating === undefined || p.amz_rating === null || p.amz_rating === '' || isNaN(parseFloat(p.amz_rating))) return false;
     return true;
   }).map(function(r) {
     var p = players.find(function(pl) { return pl.id === r.player_1_id; });
+    var gender = p.gender || eventGender;
     return {
       registration: r,
-      player: p,
+      player: Object.assign({}, p, { gender: gender }),
       player_id: p.id,
-      gender: p.gender,
+      gender: gender,
       amz_rating: parseFloat(p.amz_rating)
     };
   });
@@ -1724,7 +1727,7 @@ function openPlayerModal(id) {
   document.getElementById('p-name').value = p ? (p.full_name || p.name || '') : '';
   document.getElementById('p-phone').value = p ? (p.phone || '') : '';
   document.getElementById('p-email').value = p ? (p.email || '') : '';
-  document.getElementById('p-gender').value = p ? (p.gender || 'male') : 'male';
+  document.getElementById('p-gender').value = p ? (p.gender || '') : '';
   document.getElementById('p-birth').value = p ? (p.birth_year || '') : '';
   document.getElementById('p-club').value = p ? (p.club || '') : '';
   document.getElementById('p-location').value = p ? (p.location || '') : '';
@@ -2459,9 +2462,10 @@ function updateAutoPairStatus(evId) {
   var eligible = getEligiblePlayersForPairing(evId);
   var missingConfirmed = candidateRegs.filter(function(r) { return r.status !== 'confirmed'; }).length;
   var missingPaid = candidateRegs.filter(function(r) { return r.payment_status !== 'paid'; }).length;
+  var eventGender = webRegGender(events.find(function(e) { return e.id === evId; }));
   var missingGender = candidateRegs.filter(function(r) {
     var p = players.find(function(pl) { return pl.id === r.player_1_id; });
-    return !p || !p.gender;
+    return !p || (!p.gender && !eventGender);
   }).length;
   var missingRating = candidateRegs.filter(function(r) {
     var p = players.find(function(pl) { return pl.id === r.player_1_id; });
@@ -5360,8 +5364,8 @@ function onImportModeChange() {
   var mode = document.getElementById('imp-mode').value;
   var tpl = document.getElementById('imp-csv-template');
   tpl.textContent = mode === 'B'
-    ? 'Chế độ B — cột bắt buộc: full_name,gender,amz_rating,phone,email,note,registration_status,payment_status (registration_status mặc định "confirmed", payment_status mặc định "paid" nếu để trống)'
-    : 'Chế độ A — cột bắt buộc: full_name,gender,amz_rating; không bắt buộc: phone,email,note,club';
+    ? 'Chế độ B — cột bắt buộc: full_name,amz_rating; không bắt buộc: gender,phone,email,note,registration_status,payment_status (registration_status mặc định "confirmed", payment_status mặc định "paid" nếu để trống)'
+    : 'Chế độ A — cột bắt buộc: full_name,amz_rating; không bắt buộc: gender,phone,email,note,club';
 }
 
 function onImportTournamentChange() {
@@ -5405,7 +5409,7 @@ function parseImportCSV(text) {
   var lines = text.split(/\r\n|\r|\n/).filter(function(l) { return l.trim() !== ''; });
   if (!lines.length) return { error: 'Không có dữ liệu để đọc.' };
   var header = parseImportCSVLine(lines[0]).map(function(h) { return h.trim().toLowerCase(); });
-  var required = ['full_name', 'gender', 'amz_rating'];
+  var required = ['full_name', 'amz_rating'];
   var missing = required.filter(function(h) { return header.indexOf(h) === -1; });
   if (missing.length) return { error: 'CSV thiếu cột bắt buộc: ' + missing.join(', ') };
   var rows = [];
@@ -5440,7 +5444,7 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
     var payStatus = (row.payment_status || '').trim() || 'paid';
 
     if (!fullName) addError('Thiếu full_name');
-    if (!isValidImportGender(gender)) addError('gender phải là male hoặc female');
+    if (gender && !isValidImportGender(gender)) addError('Giới tính phải là Nam, Nữ hoặc để trống');
     if (!isValidImportRating(amzRating)) addError('amz_rating không phải số hợp lệ');
 
     if (normName) {
@@ -5458,7 +5462,10 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
     if (mode === 'B') {
       if (!eventId) {
         addError('Chưa chọn nội dung thi đấu (bắt buộc ở chế độ B)');
-      } else if (existingPlayer) {
+      } else if (!gender && !(existingPlayer && existingPlayer.gender) && (events.find(function(e) { return e.id === eventId; }) || {}).event_type === 'mixed') {
+        addWarning('Chưa có giới tính — vẫn ghi được, nhưng cần bổ sung trước khi tự ghép cặp đôi nam nữ');
+      }
+      if (eventId && existingPlayer) {
         var dupReg = registrations.find(function(r) { return r.event_id === eventId && r.player_1_id === existingPlayer.id; });
         if (dupReg) addWarning('VĐV đã có registration cho nội dung thi đấu này (id: ' + dupReg.id + ')');
       }
@@ -6603,8 +6610,7 @@ async function onPlayerFileChosen(input) {
       'Cột nhận ra: ' + esc(labels.join(', ')) +
       (res.ignored.length ? '<br>Cột bỏ qua: ' + esc(res.ignored.join(', ')) : '') +
       (res.ratingFilled ? '<br>Đã điền trình mặc định cho ' + res.ratingFilled + ' VĐV.' : '') +
-      (res.recognized.indexOf('amz_rating') < 0 && !res.ratingFilled ? '<br><strong>File không có cột Trình</strong> — nhập "Trình mặc định" rồi chọn lại file.' : '') +
-      (res.recognized.indexOf('gender') < 0 ? '<br><strong>File không có cột Giới tính</strong> — thêm cột "Giới tính" (Nam/Nữ) vào file.' : '');
+      (res.recognized.indexOf('amz_rating') < 0 && !res.ratingFilled ? '<br><strong>File không có cột Trình</strong> — nhập "Trình mặc định" rồi chọn lại file.' : '');
     previewImportCSV();
     var result = document.getElementById('imp-result');
     if (result) result.scrollIntoView({ block: 'start', behavior: 'smooth' });
