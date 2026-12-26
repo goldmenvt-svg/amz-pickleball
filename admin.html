@@ -603,7 +603,11 @@ var _fsdb = firebase.firestore();
   .slot-bye { min-height: 52px; padding: 13px 12px; margin-bottom: 6px; border: 1px dashed var(--border-strong); border-radius: var(--r); }
   .unplaced { padding: 14px; margin: 14px 0; border: 2px dashed var(--border-strong); border-radius: var(--r); }
   .unplaced > div { display: flex; flex-wrap: wrap; gap: 8px; }
-  .ko-preview { display: grid; gap: 6px; list-style: none; }
+  .ko-preview { margin-top: 12px; }
+  .ko-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 12px; }
+  .ko-tools .form-group { margin: 0; }
+  .bk .mcard .form-select { width: 100%; min-height: 44px; margin-top: 6px; padding: 8px 28px 8px 8px; font-size: 16px; }
+  .slot-bye .tour-meta { display: block; }
 
   .bracket-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
   .bracket-search { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
@@ -629,7 +633,7 @@ var _fsdb = firebase.firestore();
   .mcard-team.waiting { color: var(--muted); }
   .bk-scroll { overflow-x: auto; padding: 4px 4px 12px; }
   .bk { display: flex; gap: 32px; width: max-content; }
-  .bk-col { display: flex; flex-direction: column; width: 240px; }
+  .bk-col { display: flex; flex-direction: column; width: 204px; }
   .bk-cells { display: flex; flex-direction: column; flex: 1; }
   .bk-cell { position: relative; display: flex; align-items: center; flex: 1; padding: 6px 0; }
   .bk-col:not(:last-child) .bk-cell::after { content: ''; position: absolute; left: 100%; width: 16px; height: 50%; border-style: solid; border-color: var(--border-strong); border-width: 0; }
@@ -2679,14 +2683,15 @@ function drawChangedError() {
 
 // Saves a bracket only if the event is still at `expectedRevision` with no knockout on the server,
 // so two devices can never both create one. All writes go through or none do.
-// expectedSettings (when given): the format and third-place choice the draw was made for.
+// expectedSettings (when given): the format, third-place choice and hand-chosen pairs the draw was made for.
 function commitBracketDocs(evId, save, expectedRevision, expectedSettings) {
   var eventRef = _fsdb.collection('events').doc(evId);
   return _fsdb.runTransaction(async function(transaction) {
     var snap = await transaction.get(eventRef);
     if (!snap.exists) throw drawChangedError();
     var current = snap.data(), settings = getEventSettings(current);
-    var otherSettings = expectedSettings && (settings.format !== expectedSettings.format || settings.thirdPlace !== expectedSettings.thirdPlace);
+    var otherSettings = expectedSettings && (settings.format !== expectedSettings.format || settings.thirdPlace !== expectedSettings.thirdPlace ||
+      JSON.stringify(settings.knockoutSlots) !== JSON.stringify(expectedSettings.knockoutSlots));
     if (bracketRevision(current) !== expectedRevision || current.knockout_generated === true || otherSettings) {
       // The SDK reruns a transaction whose answer was lost: our own matches being there means it was saved.
       var own = await transaction.get(_fsdb.collection('matches').doc(save.matches[0].id));
@@ -2696,6 +2701,20 @@ function commitBracketDocs(evId, save, expectedRevision, expectedSettings) {
     (save.groups || []).forEach(function(g) { transaction.set(_fsdb.collection('groups').doc(g.id), g.data); });
     save.matches.forEach(function(m) { transaction.set(_fsdb.collection('matches').doc(m.id), m.data); });
     transaction.update(eventRef, save.eventUpdate);
+  });
+}
+
+// Hand-chosen first round of the knockout, changed after the groups were confirmed.
+function commitKnockoutSlots(evId, slots, expected) {
+  var eventRef = _fsdb.collection('events').doc(evId);
+  return _fsdb.runTransaction(async function(transaction) {
+    var snap = await transaction.get(eventRef);
+    if (!snap.exists) throw drawChangedError();
+    var current = snap.data(), stored = JSON.stringify(getEventSettings(current).knockoutSlots);
+    if (bracketRevision(current) !== expected.revision || current.knockout_generated === true) throw drawChangedError();
+    if (stored === JSON.stringify(slots)) return;
+    if (stored !== JSON.stringify(expected.slots)) throw drawChangedError();
+    transaction.update(eventRef, { knockout_slots: slots });
   });
 }
 
@@ -4281,7 +4300,7 @@ function roundLabelVi(roundType) {
   return m ? 'Vòng ' + m[1] + ' đội' : '';
 }
 
-function getEventStandingsByGroup(evId) {
+function eventStandingRows(evId) {
   var evGroups = groups.filter(function(g) { return g.event_id === evId; }).sort(function(a, b) { return a.group_order - b.group_order; });
   return evGroups.map(function(g) {
     var gMatches = matches.filter(function(m) { return m.group_id === g.id; });
@@ -4290,7 +4309,7 @@ function getEventStandingsByGroup(evId) {
       if (ids) return ids.indexOf(r.id) >= 0;
       return r.event_id === evId && gMatches.some(function(m) { return m.team_a_id === r.id || m.team_b_id === r.id; });
     });
-    return calcGroupStandings(gRegs, gMatches).map(function(s) { return s.regId; });
+    return calcGroupStandings(gRegs, gMatches);
   });
 }
 
@@ -4302,7 +4321,16 @@ async function generateKnockout(evId) {
   }
   var settings = getEventSettings(ev);
   if (settings.format === 'round_robin') { showToastError('Nội dung vòng tròn không có vòng loại trực tiếp.'); return; }
-  var plan = planKnockout({ standingsByGroup: getEventStandingsByGroup(evId), advancePerGroup: settings.advancePerGroup, thirdPlace: settings.thirdPlace });
+  var rows = eventStandingRows(evId), slots = settings.knockoutSlots;
+  if (slots) {
+    var check = checkKnockoutSlots(slots, rows.map(function(r) { return r.length; }));
+    if (!check.ok) { showToastError('Cặp đấu tự chọn chưa dùng được: ' + check.reason + ' Hãy sửa ở tab Sơ đồ.'); return; }
+  }
+  var plan = planKnockout({
+    slots: slots && resolveKnockoutSlots(slots, rows),
+    standingsByGroup: rows.map(function(r) { return r.map(function(s) { return s.regId; }); }),
+    advancePerGroup: settings.advancePerGroup, thirdPlace: settings.thirdPlace
+  });
   if (!plan.ok) { showToastError(plan.reason); return; }
   var save = buildKnockoutSave(plan.matches, { eventId: evId, revision: bracketRevision(ev) || 1, newId: newDocId });
   var qualifierNames = plan.qualifiers.map(function(id, i) { return (i + 1) + '. ' + getTeamName(id); }).join('\n');
@@ -4310,7 +4338,7 @@ async function generateKnockout(evId) {
       (plan.byes ? ', ' + plan.byes + ' đội được miễn đấu vòng đầu' : '') + '):\n\n' + qualifierNames)) return;
   showLoading(true);
   try {
-    await commitBracketDocs(evId, save, bracketRevision(ev));
+    await commitBracketDocs(evId, save, bracketRevision(ev), settings);
     matches = matches.concat(save.matches.map(savedDoc));
     Object.assign(ev, save.eventUpdate);
     renderScores();

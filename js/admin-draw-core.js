@@ -41,14 +41,15 @@ function newDrawSeed() {
   return out.slice(0, 4) + '-' + out.slice(4);
 }
 
-var MAX_GROUPS = 8;
+var MAX_GROUPS = 16;
 function groupLabel(index) { return 'Bảng ' + String.fromCharCode(65 + index); }
 function suggestGroupCount(n) {
   if (n <= 4) return 1;
   if (n <= 8) return 2;
   if (n <= 12) return 3;
   if (n <= 16) return 4;
-  return Math.min(MAX_GROUPS, Math.ceil(n / 4));
+  // Up to 40 teams, 8 groups of 4 or 5 give a full bracket of 16 with the top two.
+  return Math.min(n <= 40 ? 8 : MAX_GROUPS, Math.ceil(n / 4));
 }
 function validateGroupCount(n, gc) {
   if (!(gc >= 1) || Math.floor(gc) !== gc) return { ok: false, reason: 'Số bảng không hợp lệ.' };
@@ -237,7 +238,9 @@ function buildKnockoutMatches(slots, opts) {
 // Bracket size is the next power of two; missing seats are byes for the top seeds (the seed goes
 // straight into its next-round slot, no match is created). First-round same-group pairings are
 // swapped away. Every match carries next_key/next_slot so the winner can be advanced.
+// opts.slots (when given): the first round was chosen by hand, team ids in bracket order with null for a bye.
 function planKnockout(opts) {
+  if (opts && opts.slots) return knockoutPlan(opts.slots, opts.slots.filter(Boolean), opts.thirdPlace);
   var sbg = (opts && opts.standingsByGroup) || [];
   var per = opts.advancePerGroup || 2;
   var seeds = [];
@@ -249,13 +252,25 @@ function planKnockout(opts) {
     }
   }
   if (seeds.length < 2) return { ok: false, reason: 'Cần ít nhất 2 đội đi tiếp để tạo vòng loại trực tiếp.' };
+  return knockoutPlan(placeSeeds(seeds, sbg.length > 1).map(function(s) { return s && s.id; }), seeds.map(function(s) { return s.id; }), opts.thirdPlace);
+}
+
+function knockoutPlan(slots, qualifiers, thirdPlace) {
+  return {
+    ok: true, bracketSize: slots.length, qualifiers: qualifiers, byes: slots.length - qualifiers.length, slots: slots,
+    matches: buildKnockoutMatches(slots, { thirdPlace: thirdPlace })
+  };
+}
+
+// seeds: [{id, group, rank}] best first; group is null when it is not known yet.
+function placeSeeds(seeds, avoidSameGroup) {
   var size = knockoutSize(seeds.length);
-  var order = standardBracketOrder(size);
-  var slots = order.map(function(s) { return s <= seeds.length ? seeds[s - 1] : null; });
+  var slots = standardBracketOrder(size).map(function(s) { return s <= seeds.length ? seeds[s - 1] : null; });
+  if (!avoidSameGroup) return slots;
   // Avoid same-group pairs in the first round by swapping lower-ranked teams between pairs.
   for (var m = 0; m < size / 2; m++) {
     var x = slots[2 * m], y = slots[2 * m + 1];
-    if (!x || !y || x.group !== y.group || sbg.length === 1) continue;
+    if (!x || !y || x.group === null || x.group !== y.group) continue;
     for (var m2 = 0; m2 < size / 2; m2++) {
       if (m2 === m) continue;
       var x2 = slots[2 * m2], y2 = slots[2 * m2 + 1];
@@ -265,9 +280,34 @@ function planKnockout(opts) {
       }
     }
   }
-  var matches = buildKnockoutMatches(slots.map(function(s) { return s && s.id; }), { thirdPlace: opts.thirdPlace });
-  var byes = size - seeds.length;
-  return { ok: true, bracketSize: size, qualifiers: seeds.map(function(s) { return s.id; }), byes: byes, matches: matches };
+  separateGroups(slots);
+  return slots;
+}
+
+// Keeps teams of one group apart as long as possible by trading places between teams of the same rank.
+function separateGroups(slots) {
+  // Cost of the team at `i`: a meeting costs four times more for every round it comes earlier.
+  function cost(i) {
+    return slots.reduce(function(sum, other, j) {
+      if (j === i || !other || other.group === null || other.group !== slots[i].group) return sum;
+      var block = 2;
+      while (Math.floor(i / block) !== Math.floor(j / block)) block *= 2;
+      return sum + Math.pow(slots.length / block, 2);
+    }, 0);
+  }
+  function trade(i, j) { var kept = slots[i]; slots[i] = slots[j]; slots[j] = kept; }
+  for (var better = true; better;) {
+    better = false;
+    for (var i = 0; i < slots.length; i++) {
+      for (var j = i + 1; j < slots.length; j++) {
+        if (!slots[i] || !slots[j] || slots[i].rank < 2 || slots[i].rank !== slots[j].rank) continue;
+        var before = cost(i) + cost(j);
+        trade(i, j);
+        if (cost(i) + cost(j) < before) better = true;
+        else trade(i, j);
+      }
+    }
+  }
 }
 
 // Which slot of which next match the winner of `match` goes into (null when there is none).
@@ -336,6 +376,7 @@ function getEventSettings(ev) {
     format: DRAW_FORMATS.indexOf(ev.format) >= 0 ? ev.format : 'groups_knockout',
     thirdPlace: ev.third_place === true,
     advancePerGroup: ev.advance_per_group === 1 ? 1 : 2,
+    knockoutSlots: Array.isArray(ev.knockout_slots) && ev.knockout_slots.length ? ev.knockout_slots.slice() : null,
     drawMethod: DRAW_METHODS.indexOf(ev.draw_method) >= 0 ? ev.draw_method : 'seeded'
   };
 }
@@ -345,10 +386,26 @@ function advancingPerGroup(settings, groupCount) {
   return groupCount === 1 ? 4 : settings.advancePerGroup;
 }
 
+// Ranks of one group that go through directly; "Hạng 3 cao nhất" is only known once every group is finished.
+function advancingRanks(settings, groupIndex, groupCount) {
+  var ranks = [];
+  if (settings.format !== 'round_robin' && settings.knockoutSlots) {
+    settings.knockoutSlots.map(parseKnockoutSource).forEach(function(s) { if (s && s.group === groupIndex) ranks.push(s.rank); });
+    return ranks.sort();
+  }
+  for (var r = 1; r <= advancingPerGroup(settings, groupCount); r++) ranks.push(r);
+  return ranks;
+}
+
 function groupSizes(teamCount, groupCount) {
   var sizes = [];
   for (var g = 0; g < groupCount; g++) sizes.push(Math.floor(teamCount / groupCount) + (g < teamCount % groupCount ? 1 : 0));
   return sizes;
+}
+
+function groupSizesText(teamCount, groupCount) {
+  var big = teamCount % groupCount, small = Math.floor(teamCount / groupCount);
+  return big ? big + ' bảng ' + (small + 1) + ' đội, ' + (groupCount - big) + ' bảng ' + small + ' đội' : 'mỗi bảng ' + small + ' đội';
 }
 
 function countDrawMatches(opts) {
@@ -361,6 +418,7 @@ function countDrawMatches(opts) {
       group += size * (size - 1) / 2;
       qualifiers += Math.min(size, advance);
     });
+    if (opts.knockoutSlots) qualifiers = opts.knockoutSlots.filter(Boolean).length;
   }
   var knockout = qualifiers < 2 ? 0 : qualifiers - 1 + (opts.thirdPlace && qualifiers >= 4 ? 1 : 0);
   return { group: group, knockout: knockout, total: group + knockout };
@@ -640,6 +698,7 @@ function buildDrawSave(draft, opts) {
     bracket_revision: opts.revision, knockout_generated: false, knockout_match_ids: [], final_match_id: null
   };
   if (draft.format === 'groups_knockout' && opts.advancePerGroup) eventUpdate.advance_per_group = opts.advancePerGroup;
+  if (draft.format === 'groups_knockout') eventUpdate.knockout_slots = opts.knockoutSlots || null;
   if (draft.slots) {
     var knockout = buildKnockoutSave(buildKnockoutMatches(draft.slots, { thirdPlace: opts.thirdPlace }), opts);
     return { groups: [], matches: knockout.matches, eventUpdate: Object.assign(eventUpdate, knockout.eventUpdate) };
@@ -712,37 +771,154 @@ function knockoutColumns(matches) {
   return { columns: columns, thirdPlace: thirdPlace };
 }
 
-function previewGroupKnockout(groupCount, settings) {
-  var per = advancingPerGroup(settings, groupCount);
-
-  var standings = [];
-  var labels = {};
-  for (var g = 0; g < groupCount; g++) {
-    var group = [];
-    for (var rank = 1; rank <= per; rank++) {
-      var id = 'preview_' + g + '_' + rank;
-      var prefix = rank === 1 ? 'Nhất' : rank === 2 ? 'Nhì' : 'Hạng ' + rank;
-      labels[id] = prefix + ' ' + groupLabel(g).replace('Bảng', 'bảng');
-      group.push(id);
-    }
-    standings.push(group);
+var ROUND_CODES = { quarterfinal: 'TK', semifinal: 'BK' };
+// The bracket ready to draw: one cell per place of a full tree (null where nobody plays), each match with a
+// short code and, for every slot, which match its team comes from.
+function knockoutTree(matches) {
+  var base = knockoutColumns(matches), early = 0;
+  var tree = { columns: [], thirdPlace: null };
+  function codeOf(cell) { return cell ? cell.code.replace('Trận', 'trận') : ''; }
+  function from(word, cell) { return cell ? word + ' ' + codeOf(cell) : null; }
+  base.columns.forEach(function(col, c) {
+    var cells = [], previous = c > 0 ? tree.columns[c - 1].cells : [];
+    for (var i = 0; i < Math.pow(2, base.columns.length - 1 - c); i++) cells.push(null);
+    col.matches.forEach(function(m, i) {
+      var pos = (m.bracket_pos || i + 1) - 1;
+      cells[pos] = {
+        match: m,
+        code: col.roundType === 'final' ? 'CK' : ROUND_CODES[col.roundType] ? ROUND_CODES[col.roundType] + (i + 1) : 'Trận ' + (++early),
+        fromA: from('Thắng', previous[2 * pos]),
+        fromB: from('Thắng', previous[2 * pos + 1])
+      };
+    });
+    tree.columns.push({ roundType: col.roundType, cells: cells });
+  });
+  if (base.thirdPlace) {
+    var semifinals = (tree.columns.filter(function(col) { return col.roundType === 'semifinal'; })[0] || { cells: [] }).cells;
+    tree.thirdPlace = { match: base.thirdPlace, code: 'Hạng 3', fromA: from('Thua', semifinals[0]), fromB: from('Thua', semifinals[1]) };
   }
+  return tree;
+}
 
-  var plan = planKnockout({
-    standingsByGroup: standings,
-    advancePerGroup: per,
-    thirdPlace: settings.thirdPlace
+// The team that skips the first round at cell `index`: it already sits in the next round.
+function byeTeamId(tree, index) {
+  var next = tree.columns[1] && tree.columns[1].cells[Math.floor(index / 2)];
+  return next ? next.match[index % 2 ? 'team_b_id' : 'team_a_id'] || null : null;
+}
+
+// ---- First round chosen by hand ----
+// Saved on the event as knockout_slots: one source per place, in bracket order (places 2k and 2k+1 meet).
+//   'r1g0' = first of group A, 'r3b2' = second best third among the groups whose third has no place of its own, '' = nobody.
+function parseKnockoutSource(source) {
+  var m = /^r([1-9]\d?)([gb])(\d{1,2})$/.exec(source || '');
+  return m ? { rank: Number(m[1]), group: m[2] === 'g' ? Number(m[3]) : null, best: m[2] === 'b' ? Number(m[3]) : null } : null;
+}
+
+function knockoutSourceLabel(source) {
+  var s = parseKnockoutSource(source);
+  if (!s) return '';
+  if (s.best) return (s.rank === 1 ? 'Nhất bảng' : s.rank === 2 ? 'Nhì bảng' : 'Hạng ' + s.rank) + (s.best === 1 ? ' cao nhất' : ' cao thứ ' + s.best);
+  return (s.rank === 1 ? 'Nhất' : s.rank === 2 ? 'Nhì' : 'Hạng ' + s.rank) + ' ' + groupLabel(s.group).replace('Bảng', 'bảng');
+}
+
+// Groups that still compete for a "best of this rank" place.
+function openGroupsOfRank(slots, sizes, rank) {
+  return sizes.map(function(_, g) { return g; }).filter(function(g) { return sizes[g] >= rank && slots.indexOf('r' + rank + 'g' + g) < 0; });
+}
+function countBest(slots, rank) {
+  return slots.map(parseKnockoutSource).filter(function(s) { return s && s.best && s.rank === rank; }).length;
+}
+
+// sizes: number of teams in each group.
+function checkKnockoutSlots(slots, sizes) {
+  function no(reason) { return { ok: false, reason: reason }; }
+  if (!Array.isArray(slots) || slots.length < 2 || slots.length > MAX_KNOCKOUT_TEAMS || slots.length & (slots.length - 1)) return no('Khung vòng loại phải có 2, 4, 8, 16, 32 hoặc 64 ô.');
+  for (var i = 0; i < slots.length; i++) {
+    var s = parseKnockoutSource(slots[i]);
+    if (!slots[i]) {
+      if (!slots[i % 2 ? i - 1 : i + 1]) return no('Mỗi trận cần ít nhất một đội.');
+      continue;
+    }
+    if (!s || (s.group !== null && !(sizes[s.group] >= s.rank))) return no('Có ô chọn hạng hoặc bảng không có trong giải.');
+    if (slots.indexOf(slots[i]) !== i) return no(knockoutSourceLabel(slots[i]) + ' đang nằm ở hai ô.');
+    if (s.best !== null && (s.best < 1 || s.best > countBest(slots, s.rank) || countBest(slots, s.rank) > openGroupsOfRank(slots, sizes, s.rank).length)) {
+      return no('Không đủ bảng để lấy ' + knockoutSourceLabel(slots[i]) + '.');
+    }
+  }
+  return { ok: true, reason: 'ok' };
+}
+
+// Puts `source` at `index`; a source that already has a place trades places, so nobody appears twice.
+function changeKnockoutSlot(slots, index, source) {
+  var next = slots.slice(), from = source ? next.indexOf(source) : -1;
+  if (from >= 0) next[from] = next[index];
+  next[index] = source;
+  var ranks = {};
+  next.forEach(function(value, i) {
+    var s = parseKnockoutSource(value);
+    if (s && s.best) (ranks[s.rank] = ranks[s.rank] || []).push({ index: i, best: s.best });
   });
-
-  if (!plan.ok) return [];
-
-  return plan.matches.map(function(match) {
-    return {
-      round_type: match.round_type,
-      a: labels[match.team_a_id] || null,
-      b: labels[match.team_b_id] || null
-    };
+  Object.keys(ranks).forEach(function(rank) {
+    ranks[rank].sort(function(a, b) { return a.best - b.best; }).forEach(function(x, i) { next[x.index] = 'r' + rank + 'b' + (i + 1); });
   });
+  return next;
+}
+
+// What a place can hold, by rank: [{rank, sources}].
+function knockoutSourceOptions(slots, sizes) {
+  var out = [];
+  for (var rank = 1; rank <= Math.max.apply(null, sizes); rank++) {
+    var sources = [], best = countBest(slots, rank);
+    sizes.forEach(function(size, g) { if (size >= rank) sources.push('r' + rank + 'g' + g); });
+    if (best < openGroupsOfRank(slots, sizes, rank).length) best++;
+    for (var k = 1; k <= best; k++) sources.push('r' + rank + 'b' + k);
+    out.push({ rank: rank, sources: sources });
+  }
+  return out;
+}
+
+// A full bracket of `size` teams: whole ranks first, then the best teams of the next rank.
+function suggestKnockoutSlots(sizes, size) {
+  var seeds = [];
+  for (var rank = 1; seeds.length < size && rank <= Math.max.apply(null, sizes); rank++) {
+    var open = openGroupsOfRank([], sizes, rank), left = size - seeds.length;
+    if (open.length <= left) open.forEach(function(g) { seeds.push({ id: 'r' + rank + 'g' + g, group: g, rank: rank }); });
+    else for (var k = 1; k <= left; k++) seeds.push({ id: 'r' + rank + 'b' + k, group: null, rank: rank });
+  }
+  return placeSeeds(seeds, sizes.length > 1).map(function(s) { return s ? s.id : ''; });
+}
+
+// standings: the rows of calcGroupStandings for each group. Teams of one rank are compared by share of
+// matches won, then average point difference, then average points, because groups can differ in size.
+function resolveKnockoutSlots(slots, standings) {
+  var sizes = standings.map(function(rows) { return rows.length; });
+  function rate(row, value) { return value / Math.max(1, row.wins + row.losses); }
+  function bestOfRank(rank) {
+    return openGroupsOfRank(slots, sizes, rank).map(function(g) { return standings[g][rank - 1]; }).sort(function(a, b) {
+      return rate(b, b.wins) - rate(a, a.wins) || rate(b, b.ptsFor - b.ptsAgainst) - rate(a, a.ptsFor - a.ptsAgainst) || rate(b, b.ptsFor) - rate(a, a.ptsFor);
+    });
+  }
+  return slots.map(function(source) {
+    var s = parseKnockoutSource(source);
+    var row = s && (s.best ? bestOfRank(s.rank)[s.best - 1] : (standings[s.group] || [])[s.rank - 1]);
+    return row ? row.regId : null;
+  });
+}
+
+function defaultKnockoutSlots(groupCount, settings) {
+  var per = advancingPerGroup(settings, groupCount), standings = [];
+  for (var g = 0; g < groupCount; g++) {
+    standings.push([]);
+    for (var rank = 1; rank <= per; rank++) standings[g].push('r' + rank + 'g' + g);
+  }
+  var plan = planKnockout({ standingsByGroup: standings, advancePerGroup: per });
+  return plan.ok ? plan.slots.map(function(id) { return id || ''; }) : [];
+}
+
+// Same matches as the real knockout, with "Nhất bảng A" in place of team ids.
+function previewGroupKnockout(groupCount, settings) {
+  var slots = settings.knockoutSlots || defaultKnockoutSlots(groupCount, settings);
+  return buildKnockoutMatches(slots.map(knockoutSourceLabel), { thirdPlace: settings.thirdPlace });
 }
 
 function foldVietnamese(text) {

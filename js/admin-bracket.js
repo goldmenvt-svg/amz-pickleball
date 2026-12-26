@@ -4,8 +4,9 @@
 /* global document, confirm, TourUI, groups:writable, matches:writable, events, esc, toast, showToastError, showLoading, openModal, closeModal, getOpenModal, refreshTournamentPage, matchCardHTML,
    getTeamName, getTeamElo, getTeamClubs, getConfirmedTeamsForDraw, isDoublesEvent, roundLabelVi, drawEntriesKey, bracketRevision, newDocId, savedDoc, commitDraw, reloadAfterRemoteChange,
    generateKnockout, resetBracket, submitScore, scoreSideHTML, rememberScoreDraft, _scoreDrafts,
-   getEventSettings, MAX_GROUPS, suggestGroupCount, validateGroupCount, validateDraw, countDrawMatches, advancingPerGroup, newDrawSeed, planDraw, listClubConflicts, previewGroupKnockout,
-   draftList, swapDrawTeams, placeDrawTeam, checkDraft, buildDrawSave, calcGroupStandings, knockoutColumns, matchState, foldVietnamese, matchHit, eventWaitingForKnockout, knockoutHintHTML */
+   getEventSettings, MAX_GROUPS, suggestGroupCount, validateGroupCount, validateDraw, countDrawMatches, groupSizes, groupSizesText, advancingRanks, newDrawSeed, planDraw, listClubConflicts, previewGroupKnockout,
+   draftList, swapDrawTeams, placeDrawTeam, checkDraft, buildDrawSave, calcGroupStandings, knockoutTree, byeTeamId, checkKnockoutSlots, changeKnockoutSlot, suggestKnockoutSlots, defaultKnockoutSlots,
+   knockoutSourceOptions, knockoutSourceLabel, parseKnockoutSource, commitKnockoutSlots, matchState, foldVietnamese, matchHit, eventWaitingForKnockout, knockoutHintHTML */
 
 var DRAW_METHOD_OPTIONS = [
   { value: 'seeded', name: 'Theo hạt giống', hint: 'Đội mạnh được rải đều.' },
@@ -15,7 +16,8 @@ var DRAW_METHOD_OPTIONS = [
 
 var BracketUI = {
   drafts: {},    // eventId -> { draft, entriesKey, format }
-  options: {},   // eventId -> { method, groupCount, advancePerGroup, avoidSameClub }
+  options: {},   // eventId -> { method, groupCount, advancePerGroup, avoidSameClub, knockoutSlots }
+  pairing: {},   // eventId -> true while the knockout pairs are being chosen by hand
   notes: {},     // eventId -> why the last draft was dropped
   parts: {},     // eventId -> 'groups' | 'knockout'
   queries: {},   // eventId -> name being searched
@@ -34,9 +36,12 @@ function boldCount(n, word) { return '<strong>' + n + '</strong> ' + word; }
 // ---- Before confirming ----
 function drawOptions(ev) {
   var settings = getEventSettings(ev);
-  var o = BracketUI.options[ev.id] = BracketUI.options[ev.id] || { method: settings.drawMethod, groupCount: 0, advancePerGroup: settings.advancePerGroup, avoidSameClub: true };
+  var o = BracketUI.options[ev.id] = BracketUI.options[ev.id] || { method: settings.drawMethod, groupCount: 0, advancePerGroup: settings.advancePerGroup, avoidSameClub: true, knockoutSlots: settings.knockoutSlots };
   var n = getConfirmedTeamsForDraw(ev.id).length;
   if (!validateGroupCount(n, o.groupCount).ok) o.groupCount = suggestGroupCount(n);
+  var saved = BracketUI.drafts[ev.id], drawn = saved && saved.draft.groups;
+  var sizes = drawn ? drawn.map(function(g) { return g.teamIds.length; }) : groupSizes(n, o.groupCount);
+  if (o.knockoutSlots && !checkKnockoutSlots(o.knockoutSlots, sizes).ok) o.knockoutSlots = null;
   return o;
 }
 
@@ -67,7 +72,7 @@ function drawHTML(ev) {
   var regs = TourUI.activeRegs(ev.id);
   var waiting = regs.filter(function(r) { return r.status !== 'confirmed'; }).length;
   var single = isDoublesEvent(ev.id) ? regs.filter(function(r) { return r.status === 'confirmed' && !r.player_2_id; }).length : 0;
-  var plan = { format: settings.format, teamCount: teams.length, groupCount: o.groupCount, advancePerGroup: o.advancePerGroup, thirdPlace: settings.thirdPlace };
+  var plan = { format: settings.format, teamCount: teams.length, groupCount: o.groupCount, advancePerGroup: o.advancePerGroup, thirdPlace: settings.thirdPlace, knockoutSlots: o.knockoutSlots };
   var check = validateDraw(plan);
   var toTeams = ' <button type="button" class="btn btn-outline" data-action="tab" data-tab="teams">Mở tab Đội</button>';
   var html = '<section class="card tour-block"><h2>Cách xếp</h2><p class="tour-meta">' + boldCount(teams.length, 'đội đã xác nhận.') + (waiting ? ' ' + boldCount(waiting, 'đội chưa xác nhận nên không có trong lượt bốc này.') : '') + '</p>';
@@ -84,7 +89,7 @@ function drawHTML(ev) {
     html += '<div class="form-row"><div class="form-group"><label class="form-label" for="draw-groups">Số bảng</label><select class="form-select" id="draw-groups">';
     var suggested = suggestGroupCount(teams.length);
     for (var c = 1; c <= MAX_GROUPS; c++) {
-      if (validateGroupCount(teams.length, c).ok) html += '<option value="' + c + '"' + (c === o.groupCount ? ' selected' : '') + '>' + c + ' bảng' + (c === suggested ? ' (gợi ý)' : '') + '</option>';
+      if (validateGroupCount(teams.length, c).ok) html += '<option value="' + c + '"' + (c === o.groupCount ? ' selected' : '') + '>' + c + ' bảng: ' + groupSizesText(teams.length, c) + (c === suggested ? ' (gợi ý)' : '') + '</option>';
     }
     html += '</select></div>' + (o.groupCount === 1 ? '<p class="tour-meta">Một bảng: 4 đội đứng đầu vào vòng loại.</p>'
       : '<div class="form-group"><label class="form-label" for="draw-advance">Đội đi tiếp mỗi bảng</label><select class="form-select" id="draw-advance">' + [1, 2].map(function(a) {
@@ -143,10 +148,7 @@ function draftHTML(ev, draft, teams, settings, o) {
     return '<div class="group-card"><h3>' + esc(g.name) + '</h3>' + g.teamIds.map(function(_, index) { return slotHTML(ev, draft, gi, index); }).join('') + '</div>';
   }).join('') + '</div>';
   if (settings.format === 'groups_knockout') {
-    var preview = previewGroupKnockout(draft.groups.length, Object.assign({}, settings, { advancePerGroup: o.advancePerGroup })).filter(function(m) { return m.a || m.b; });
-    html += '<h3>Vòng loại sau vòng bảng (dự kiến)</h3><ul class="ko-preview">' + preview.map(function(m) {
-      return '<li><span class="tour-meta">' + esc(roundLabelVi(m.round_type)) + '</span> ' + esc(m.a || 'Đội thắng vòng trước') + ' gặp ' + esc(m.b || 'đội thắng vòng trước') + '</li>';
-    }).join('') + '</ul>';
+    html += '<h3>Vòng loại sau vòng bảng (dự kiến)</h3>' + knockoutPreviewHTML(ev, draft.groups.map(function(g) { return g.teamIds.length; }), Object.assign({}, settings, { advancePerGroup: o.advancePerGroup, knockoutSlots: o.knockoutSlots }), true);
   }
   return html + '</section>';
 }
@@ -214,7 +216,7 @@ async function confirmDraw() {
   if (!draft) { refreshTournamentPage(); return; }
   var check = checkDraft(draft, teams);
   if (!check.ok) { showToastError(check.reason); return; }
-  var save = buildDrawSave(draft, { eventId: ev.id, revision: bracketRevision(ev) + 1, thirdPlace: settings.thirdPlace, advancePerGroup: drawOptions(ev).advancePerGroup, newId: newDocId });
+  var save = buildDrawSave(draft, { eventId: ev.id, revision: bracketRevision(ev) + 1, thirdPlace: settings.thirdPlace, advancePerGroup: drawOptions(ev).advancePerGroup, knockoutSlots: drawOptions(ev).knockoutSlots, newId: newDocId });
   if (!confirm((save.groups.length ? 'Chốt ' + save.groups.length + ' bảng' : 'Chốt sơ đồ loại trực tiếp') + ' và tạo ' + save.matches.length + ' trận?' + (draft.seed ? '\nMã bốc thăm: ' + draft.seed : ''))) return;
   BracketUI.saving = true;
   showLoading(true);
@@ -240,11 +242,11 @@ async function confirmDraw() {
 function savedBracketHTML(ev) {
   var settings = getEventSettings(ev);
   var evMatches = matches.filter(function(m) { return m.event_id === ev.id; });
-  var evGroups = groups.filter(function(g) { return g.event_id === ev.id; }).sort(function(a, b) { return a.group_order - b.group_order; });
+  var evGroups = savedGroups(ev.id);
   var knockout = evMatches.filter(function(m) { return m.round_type !== 'group'; });
   var part = !evGroups.length ? 'knockout' : settings.format === 'round_robin' ? 'groups' : BracketUI.parts[ev.id] || (knockout.length ? 'knockout' : 'groups');
   var notes = [ev.draw_method === 'manual' ? 'Xếp tay' : '', ev.draw_seed ? 'Mã bốc thăm: ' + ev.draw_seed : '', ev.draw_adjusted ? 'Đã chỉnh tay' : ''].filter(Boolean).join(' · ');
-  var view = part === 'groups' ? evGroups.map(function(g) { return groupCardHTML(g, evMatches, advancingPerGroup(settings, evGroups.length)); }).join('') : knockoutHTML(knockout);
+  var view = part === 'groups' ? evGroups.map(function(g, gi) { return groupCardHTML(g, evMatches, advancingRanks(settings, gi, evGroups.length)); }).join('') : knockoutHTML(ev, isSearchHit, true);
   var query = BracketUI.queries[ev.id] || '';
   var html = '<section class="card tour-block"><div class="tour-block-head"><div><h2>Sơ đồ đã chốt</h2><p class="tour-meta">' + esc(notes ? notes + '. ' : '') + 'Chạm trận "Sẵn sàng" để nhập điểm.</p></div>' +
     '<button type="button" class="btn btn-outline tour-danger" data-action="reset-draw">Chia lại từ đầu</button></div>' +
@@ -260,14 +262,18 @@ function groupMatches(group, evMatches) {
   return evMatches.filter(function(m) { return m.group_id === group.id; }).sort(function(a, b) { return (a.match_number || 0) - (b.match_number || 0); });
 }
 
+function groupTeamIds(group, evMatches) {
+  var ids = Array.isArray(group.team_ids) && group.team_ids.length ? group.team_ids : groupMatches(group, evMatches).reduce(function(all, m) { return all.concat(m.team_a_id, m.team_b_id); }, []);
+  return ids.filter(function(id, i) { return id && ids.indexOf(id) === i; });
+}
+
 function groupTableHTML(group, evMatches, advancing, showElo) {
   var list = groupMatches(group, evMatches);
-  var ids = Array.isArray(group.team_ids) && group.team_ids.length ? group.team_ids : list.reduce(function(all, m) { return all.concat(m.team_a_id, m.team_b_id); }, []);
-  ids = ids.filter(function(id, i) { return id && ids.indexOf(id) === i; });
+  var ids = groupTeamIds(group, evMatches);
   var started = list.some(function(m) { return matchState(m) === 'done'; });
   return '<table class="group-table"><thead><tr><th>Hạng</th><th>Đội</th><th><abbr title="Thắng – Thua">T–B</abbr></th><th>Hiệu số</th>' + (showElo ? '<th>Phong độ TB</th>' : '') + '</tr></thead><tbody>' +
     calcGroupStandings(ids.map(function(id) { return { id: id }; }), list).map(function(s, i) {
-      var goes = started && i < advancing, diff = s.ptsFor - s.ptsAgainst;
+      var goes = started && advancing.indexOf(i + 1) >= 0, diff = s.ptsFor - s.ptsAgainst;
       return '<tr data-id="' + esc(s.regId) + '"' + (goes ? ' class="advancing"' : '') + '><td>' + (i + 1) + '</td><td>' + esc(getTeamName(s.regId)) + (goes ? ' <span class="badge badge-green">Đi tiếp</span>' : '') + '</td><td>' + s.wins + '–' + s.losses + '</td><td>' + (diff > 0 ? '+' : '') + diff + '</td>' +
         (showElo ? '<td>' + getTeamElo(s.regId) + '</td>' : '') + '</tr>';
     }).join('') + '</tbody></table>';
@@ -279,15 +285,125 @@ function groupCardHTML(group, evMatches, advancing) {
 }
 
 // Every round gets as many cells as a full tree would have, so byes leave a gap and the lines still meet.
-function knockoutHTML(list) {
-  if (!list.length) return '<div class="card empty-state"><p>Vòng loại trực tiếp được tạo khi mọi trận vòng bảng đã xong.</p></div>';
-  var tree = knockoutColumns(list), count = tree.columns.length;
-  return '<div class="card tour-block"><div class="bk-scroll" tabindex="0" role="group" aria-label="Sơ đồ loại trực tiếp, cuộn ngang để xem hết"><div class="bk">' + tree.columns.map(function(col, c) {
-    var cells = [];
-    for (var i = 0; i < Math.pow(2, count - 1 - c); i++) cells.push('');
-    col.matches.forEach(function(m, i) { cells[(m.bracket_pos || i + 1) - 1] = matchCardHTML(m, isSearchHit(m)); });
-    return '<div class="bk-col"><h3 class="bk-title">' + esc(roundLabelVi(col.roundType)) + '</h3><div class="bk-cells">' + cells.map(function(cell) { return '<div class="bk-cell' + (cell ? '' : ' empty') + '">' + (cell || '<div class="slot-bye">Miễn vòng 1</div>') + '</div>'; }).join('') + '</div></div>';
-  }).join('') + '</div></div>' + (tree.thirdPlace ? '<div class="bk-third"><h3>' + esc(roundLabelVi('third_place')) + '</h3>' + matchCardHTML(tree.thirdPlace, isSearchHit(tree.thirdPlace)) + '</div>' : '') + '</div>';
+// pairHTML (when given) draws every pair of the first round, byes included.
+function treeHTML(tree, cardHTML, teamName, pairHTML) {
+  return '<div class="bk-scroll" tabindex="0" role="group" aria-label="Sơ đồ loại trực tiếp, cuộn ngang để xem hết"><div class="bk">' + tree.columns.map(function(col, c) {
+    return '<div class="bk-col"><h3 class="bk-title">' + esc(roundLabelVi(col.roundType)) + '</h3><div class="bk-cells">' + col.cells.map(function(cell, i) {
+      if (pairHTML && c === 0) return '<div class="bk-cell">' + pairHTML(cell, i) + '</div>';
+      if (cell) return '<div class="bk-cell">' + cardHTML(cell) + '</div>';
+      var byeTeam = c === 0 ? byeTeamId(tree, i) : null;
+      return '<div class="bk-cell empty"><div class="slot-bye">' + (byeTeam ? '<strong>' + esc(teamName(byeTeam)) + '</strong><span class="tour-meta">Miễn vòng 1, vào thẳng ' + esc(roundLabelVi(tree.columns[1].roundType)) + '</span>' : 'Miễn vòng 1') + '</div></div>';
+    }).join('') + '</div></div>';
+  }).join('') + '</div></div>' + (tree.thirdPlace ? '<div class="bk-third"><h3>' + esc(roundLabelVi('third_place')) + '</h3>' + cardHTML(tree.thirdPlace) + '</div>' : '');
+}
+
+// Before the groups are finished: the same tree with "Nhất bảng A" instead of team names.
+// sizes: number of teams in each group. editable: the pairs of the first round can be chosen here.
+function knockoutPreviewHTML(ev, sizes, settings, editable) {
+  function line(name, from) { return '<span class="mcard-team' + (name ? '' : ' waiting') + '"><span class="mcard-name">' + esc(name || from) + '</span></span>'; }
+  var editing = editable && !!BracketUI.pairing[ev.id];
+  var slots = settings.knockoutSlots || defaultKnockoutSlots(sizes.length, settings);
+  var options = editing ? knockoutSourceOptions(slots, sizes) : [];
+  function pickHTML(index, matchName) {
+    return '<select class="form-select" id="kslot-' + index + '" data-kslot="' + index + '" aria-label="' + esc('Đội thứ ' + (index % 2 + 1) + ' của ' + matchName) + '">' + options.map(function(group) {
+      return '<optgroup label="' + (group.rank === 1 ? 'Nhất bảng' : group.rank === 2 ? 'Nhì bảng' : 'Hạng ' + group.rank) + '">' + group.sources.map(function(source) {
+        return '<option value="' + source + '"' + (source === slots[index] ? ' selected' : '') + '>' + esc(knockoutSourceLabel(source)) + '</option>';
+      }).join('') + '</optgroup>';
+    }).join('') + '<option value=""' + (slots[index] ? '' : ' selected') + '>Không có đội</option></select>';
+  }
+  function pairHTML(cell, i) {
+    var name = cell ? cell.code : 'Cặp ' + (i + 1);
+    return '<div class="mcard"><span class="mcard-top"><span>' + esc(name) + '</span>' + (cell ? '' : '<span>Được miễn</span>') + '</span>' + pickHTML(2 * i, name) + pickHTML(2 * i + 1, name) + '</div>';
+  }
+  return '<div class="ko-preview">' + (editable ? knockoutToolsHTML(slots, sizes, settings, editing) : '') +
+    treeHTML(knockoutTree(previewGroupKnockout(sizes.length, settings)), function(cell) {
+      return '<div class="mcard"><span class="mcard-top">' + esc(cell.code) + '</span>' + line(cell.match.team_a_id, cell.fromA) + line(cell.match.team_b_id, cell.fromB) + '</div>';
+    }, function(label) { return label; }, editing ? pairHTML : null) + '</div>';
+}
+
+function knockoutToolsHTML(slots, sizes, settings, editing) {
+  var custom = !!settings.knockoutSlots, teamCount = sizes.reduce(function(sum, n) { return sum + n; }, 0);
+  var html = '<div class="ko-tools">';
+  if (editing) {
+    html += '<div class="form-group"><label class="form-label" for="ko-size">Số đội vào vòng loại</label><select class="form-select" id="ko-size"><option value="">Theo mặc định (' + defaultKnockoutSlots(sizes.length, Object.assign({}, settings, { knockoutSlots: null })).filter(Boolean).length + ' đội)</option>';
+    for (var size = 2; size <= Math.min(teamCount, 64); size *= 2) html += '<option value="' + size + '"' + (custom && size === slots.length ? ' selected' : '') + '>Khung ' + size + ' đội</option>';
+    html += '</select></div>';
+  }
+  html += '<button type="button" class="btn btn-outline" data-action="edit-pairs">' + (editing ? 'Xong' : 'Tự chọn cặp đấu') + '</button></div>';
+  if (editing) html += '<p class="hint-box">Chọn đội cho từng ô ở cột đầu. Đội đang ở ô khác sẽ đổi chỗ với ô này. Mỗi trận 2 đội, đội thắng đi tiếp.</p>';
+  var notes = pairingNotes(slots, sizes);
+  return html + (custom && notes.length ? '<div class="hint-box tour-warn">' + notes.map(function(n) { return '<p>' + esc(n) + '</p>'; }).join('') + '</div>' : '');
+}
+
+// Allowed, but worth a second look.
+function pairingNotes(slots, sizes) {
+  var notes = [], left = sizes.map(function(_, g) { return 'r1g' + g; }).filter(function(s) { return slots.indexOf(s) < 0; });
+  if (left.length && !slots.some(function(s) { return /^r1b/.test(s); })) notes.push('Chưa có trong sơ đồ: ' + left.map(knockoutSourceLabel).join(', ') + '.');
+  for (var i = 0; i < slots.length; i += 2) {
+    var a = parseKnockoutSource(slots[i]), b = parseKnockoutSource(slots[i + 1]);
+    if (sizes.length > 1 && a && b && a.group !== null && a.group === b.group) notes.push(knockoutSourceLabel(slots[i]) + ' gặp lại đội cùng bảng ngay trận đầu.');
+  }
+  return notes;
+}
+
+function savedGroups(evId) { return groups.filter(function(g) { return g.event_id === evId; }).sort(function(a, b) { return a.group_order - b.group_order; }); }
+function savedGroupSizes(evId) { return savedGroups(evId).map(function(g) { return groupTeamIds(g, matches).length; }); }
+
+// The pairs as they stand now: in the draft before confirming, on the event afterwards.
+function pairingState(ev) {
+  var settings = getEventSettings(ev);
+  if (TourUI.hasBracket(ev.id)) return { saved: true, sizes: savedGroupSizes(ev.id), settings: settings };
+  var o = drawOptions(ev), draft = currentDraft(ev, getConfirmedTeamsForDraw(ev.id));
+  return draft && draft.groups && { saved: false, sizes: draft.groups.map(function(g) { return g.teamIds.length; }), settings: Object.assign({}, settings, { advancePerGroup: o.advancePerGroup, knockoutSlots: o.knockoutSlots }) };
+}
+
+function pickKnockoutTeam(index, source) {
+  var state = pairingState(currentEvent());
+  if (!state) return;
+  var slots = state.settings.knockoutSlots || defaultKnockoutSlots(state.sizes.length, state.settings);
+  setKnockoutSlots(state, changeKnockoutSlot(slots, index, source));
+}
+
+function resizeKnockout(size) {
+  var state = pairingState(currentEvent());
+  if (state) setKnockoutSlots(state, size ? suggestKnockoutSlots(state.sizes, size) : null);
+}
+
+async function setKnockoutSlots(state, slots) {
+  var ev = currentEvent(), check = slots ? checkKnockoutSlots(slots, state.sizes) : { ok: true };
+  if (!check.ok || BracketUI.saving) {
+    if (!check.ok) showToastError(check.reason);
+    refreshTournamentPage();
+    return;
+  }
+  if (!state.saved) { drawOptions(ev).knockoutSlots = slots; refreshTournamentPage(); return; }
+  BracketUI.saving = true;
+  showLoading(true);
+  try {
+    await commitKnockoutSlots(ev.id, slots, { revision: bracketRevision(ev), slots: state.settings.knockoutSlots });
+    ev.knockout_slots = slots;
+    if (BracketUI.options[ev.id]) BracketUI.options[ev.id].knockoutSlots = slots;
+    toast('Đã lưu cặp đấu');
+  } catch (e) {
+    if (e.drawReason === 'changed') await reloadAfterRemoteChange();
+    else showToastError('Chưa lưu được cặp đấu: ' + e.message);
+  } finally {
+    BracketUI.saving = false;
+    showLoading(false);
+    refreshTournamentPage();
+  }
+}
+
+// The knockout of an event as one card, for every tab that shows it: real matches, or the expected tree until they exist.
+function knockoutHTML(ev, isHit, editable) {
+  var settings = getEventSettings(ev);
+  if (settings.format === 'round_robin') return '';
+  var list = matches.filter(function(m) { return m.event_id === ev.id && m.round_type !== 'group'; });
+  if (list.length) {
+    return '<section class="card tour-block"><h2>Sơ đồ nhánh</h2>' + treeHTML(knockoutTree(list), function(cell) { return matchCardHTML(cell.match, !!isHit && isHit(cell.match), cell); }, getTeamName) + '</section>';
+  }
+  var sizes = savedGroupSizes(ev.id);
+  return !sizes.length ? '' : '<section class="card tour-block"><h2>Sơ đồ nhánh (dự kiến)</h2><p class="tour-meta">Tên đội được điền khi mọi trận vòng bảng đã xong và bạn bấm "Tạo vòng loại trực tiếp".</p>' + knockoutPreviewHTML(ev, sizes, settings, editable) + '</section>';
 }
 
 function isSearchHit(match) { return matchHit(match, BracketUI.queries[match.event_id]); }
@@ -336,6 +452,11 @@ Object.assign(TourUI.actions, {
   },
   'confirm-draw': confirmDraw,
   'part': function(d) { BracketUI.parts[TourUI.state.eventId] = d.part; refreshTournamentPage(); },
+  'edit-pairs': function() {
+    var evId = TourUI.state.eventId;
+    BracketUI.pairing[evId] = !BracketUI.pairing[evId];
+    refreshTournamentPage();
+  },
   'make-knockout': function(d) { delete BracketUI.parts[d.id]; generateKnockout(d.id); },
   'reset-draw': function() { resetBracket(TourUI.state.eventId); },
   'score': function(d) { openScoreModal(d.id); },
@@ -345,8 +466,10 @@ Object.assign(TourUI.actions, {
 document.addEventListener('change', function(e) {
   var el = e.target;
   if (el.name === 'draw-method') changeDrawOption(function(o) { o.method = el.value; });
-  else if (el.id === 'draw-groups') changeDrawOption(function(o) { o.groupCount = Number(el.value); });
-  else if (el.id === 'draw-advance') { drawOptions(currentEvent()).advancePerGroup = Number(el.value); refreshTournamentPage(); }
+  else if (el.id === 'draw-groups') changeDrawOption(function(o) { o.groupCount = Number(el.value); o.knockoutSlots = null; });
+  else if (el.id === 'draw-advance') { Object.assign(drawOptions(currentEvent()), { advancePerGroup: Number(el.value), knockoutSlots: null }); refreshTournamentPage(); }
+  else if (el.id === 'ko-size') resizeKnockout(Number(el.value));
+  else if (el.dataset.kslot) pickKnockoutTeam(Number(el.dataset.kslot), el.value);
   else if (el.id === 'draw-club') drawOptions(currentEvent()).avoidSameClub = el.checked;
 });
 
