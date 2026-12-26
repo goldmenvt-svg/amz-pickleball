@@ -94,7 +94,7 @@ function planGroupDraw(opts) {
   if (!check.ok) return { ok: false, reason: check.reason };
   var random = opts.method === 'random';
   var duplicates = random ? [] : findDuplicateSeeds(teams);
-  if (duplicates.length) return { ok: false, reason: 'Trùng số hạt giống: ' + duplicates.join(', ') + '. Hãy sửa trong phần Đăng ký rồi bốc lại.' };
+  if (duplicates.length) return { ok: false, reason: 'Trùng số hạt giống: ' + duplicates.join(', ') + '. Hãy sửa trong tab Đội rồi bốc lại.' };
   var rng = mulberry32(hashSeed(opts.seed));
   var avoid = !!opts.avoidSameClub;
   var sorted = random ? seededShuffle(sortById(teams), rng) : orderTeamsForDraw(teams);
@@ -441,7 +441,7 @@ function planKnockoutSlots(opts) {
   order.forEach(function(rank, slot) { if (rank > teams.length) byes.push(slot); });
   if (opts.method === 'manual') return { ok: true, slots: emptySlots(size), byes: byes };
   var duplicates = random ? [] : findDuplicateSeeds(teams);
-  if (duplicates.length) return { ok: false, reason: 'Trùng số hạt giống: ' + duplicates.join(', ') + '. Hãy sửa trong phần Đăng ký rồi bốc lại.' };
+  if (duplicates.length) return { ok: false, reason: 'Trùng số hạt giống: ' + duplicates.join(', ') + '. Hãy sửa trong tab Đội rồi bốc lại.' };
 
   var ranked = random ? sortById(teams) : orderTeamsForDraw(teams);
   var blocks = {};
@@ -639,6 +639,7 @@ function buildDrawSave(draft, opts) {
     draw_method: draft.method, draw_adjusted: draft.adjusted,
     bracket_revision: opts.revision, knockout_generated: false, knockout_match_ids: [], final_match_id: null
   };
+  if (draft.format === 'groups_knockout' && opts.advancePerGroup) eventUpdate.advance_per_group = opts.advancePerGroup;
   if (draft.slots) {
     var knockout = buildKnockoutSave(buildKnockoutMatches(draft.slots, { thirdPlace: opts.thirdPlace }), opts);
     return { groups: [], matches: knockout.matches, eventUpdate: Object.assign(eventUpdate, knockout.eventUpdate) };
@@ -662,4 +663,237 @@ function buildDrawSave(draft, opts) {
     });
   });
   return { groups: groups, matches: matches, eventUpdate: eventUpdate };
+}
+
+function formatSummary(settings, teamCount, groupCount) {
+  var text = teamCount + ' đội · ';
+  if (settings.format === 'round_robin') return text + 'Vòng tròn';
+  if (settings.format === 'knockout') {
+    text += 'Loại trực tiếp';
+  } else {
+    text += 'Vòng bảng' + (groupCount > 0 ? ' (' + groupCount + ' bảng)' : '') + ' → Loại trực tiếp';
+  }
+  return text + (settings.thirdPlace ? ' · Có tranh hạng 3' : '');
+}
+
+var MATCH_STATE_LABELS = {
+  waiting: 'Chờ đội',
+  ready: 'Sẵn sàng',
+  done: 'Đã xong'
+};
+
+function matchState(match) {
+  if (match.status === 'completed') return 'done';
+  return match.team_a_id && match.team_b_id ? 'ready' : 'waiting';
+}
+
+function matchProgress(matches) {
+  var list = matches || [];
+  return {
+    done: list.filter(function(match) {
+      return matchState(match) === 'done';
+    }).length,
+    total: list.length
+  };
+}
+
+var KNOCKOUT_ROUND_ORDER = [64, 32, 16, 8, 4, 2].map(knockoutRoundType);
+// Older tournaments have no round_index or bracket_pos: the round name then gives the order.
+function knockoutColumns(matches) {
+  var byType = {};
+  var thirdPlace = null;
+  (matches || []).forEach(function(m) {
+    if (m.round_type === 'third_place') thirdPlace = m;
+    else if (KNOCKOUT_ROUND_ORDER.indexOf(m.round_type) >= 0) (byType[m.round_type] = byType[m.round_type] || []).push(m);
+  });
+  var columns = KNOCKOUT_ROUND_ORDER.filter(function(type) { return byType[type]; }).map(function(type, i) {
+    return { roundIndex: i, roundType: type, matches: byType[type].sort(function(a, b) { return (a.bracket_pos || 0) - (b.bracket_pos || 0); }) };
+  });
+  return { columns: columns, thirdPlace: thirdPlace };
+}
+
+function previewGroupKnockout(groupCount, settings) {
+  var per = advancingPerGroup(settings, groupCount);
+
+  var standings = [];
+  var labels = {};
+  for (var g = 0; g < groupCount; g++) {
+    var group = [];
+    for (var rank = 1; rank <= per; rank++) {
+      var id = 'preview_' + g + '_' + rank;
+      var prefix = rank === 1 ? 'Nhất' : rank === 2 ? 'Nhì' : 'Hạng ' + rank;
+      labels[id] = prefix + ' ' + groupLabel(g).replace('Bảng', 'bảng');
+      group.push(id);
+    }
+    standings.push(group);
+  }
+
+  var plan = planKnockout({
+    standingsByGroup: standings,
+    advancePerGroup: per,
+    thirdPlace: settings.thirdPlace
+  });
+
+  if (!plan.ok) return [];
+
+  return plan.matches.map(function(match) {
+    return {
+      round_type: match.round_type,
+      a: labels[match.team_a_id] || null,
+      b: labels[match.team_b_id] || null
+    };
+  });
+}
+
+function foldVietnamese(text) {
+  var value = String(text == null ? '' : text).toLowerCase();
+  var accents = [
+    /[àáạảãâầấậẩẫăằắặẳẵ]/g,
+    /[èéẹẻẽêềếệểễ]/g,
+    /[ìíịỉĩ]/g,
+    /[òóọỏõôồốộổỗơờớợởỡ]/g,
+    /[ùúụủũưừứựửữ]/g,
+    /[ỳýỵỷỹ]/g,
+    /đ/g
+  ];
+  var replacements = ['a', 'e', 'i', 'o', 'u', 'y', 'd'];
+  for (var i = 0; i < accents.length; i++) {
+    value = value.replace(accents[i], replacements[i]);
+  }
+  return value.replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+function validateTournamentForm(form) {
+  form = form || {};
+
+  function fail(step, field, reason) {
+    return { ok: false, step: step, field: field, reason: reason };
+  }
+
+  function present(value) {
+    return value !== null && value !== undefined &&
+      String(value).trim() !== '';
+  }
+
+  function validDate(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    var date = new Date(value + 'T00:00:00Z');
+    return isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+  }
+
+  if (!present(form.name)) {
+    return fail(1, 'name', 'Vui lòng nhập tên giải.');
+  }
+  if (!validDate(String(form.start_date || ''))) {
+    return fail(1, 'start_date', 'Vui lòng chọn ngày bắt đầu hợp lệ.');
+  }
+  if (present(form.end_date) &&
+      (!validDate(String(form.end_date)) || form.end_date < form.start_date)) {
+    return fail(1, 'end_date', 'Ngày kết thúc phải từ ngày bắt đầu trở đi.');
+  }
+
+  var courts = Number(form.court_count);
+  if (!isFinite(courts) || courts < 1 || Math.floor(courts) !== courts) {
+    return fail(1, 'court_count', 'Số sân phải là số nguyên từ 1 trở lên.');
+  }
+  if (!Array.isArray(form.events) || !form.events.length) {
+    return fail(2, 'events', 'Vui lòng thêm ít nhất một nội dung thi đấu.');
+  }
+
+  var names = [];
+  var eventTypes = [
+    'mens_doubles', 'womens_doubles', 'mixed',
+    'mens_singles', 'womens_singles'
+  ];
+
+  for (var i = 0; i < form.events.length; i++) {
+    var event = form.events[i] || {};
+    var path = 'events.' + i + '.';
+    var name = foldVietnamese(event.name);
+
+    if (!name) {
+      return fail(2, path + 'name', 'Vui lòng nhập tên nội dung thi đấu.');
+    }
+    if (names.indexOf(name) >= 0) {
+      return fail(2, path + 'name', 'Tên nội dung này đã có. Vui lòng đặt tên khác.');
+    }
+    names.push(name);
+
+    if (eventTypes.indexOf(event.event_type) < 0) {
+      return fail(2, path + 'event_type', 'Vui lòng chọn loại nội dung thi đấu.');
+    }
+    if (present(event.format) && DRAW_FORMATS.indexOf(event.format) < 0) {
+      return fail(2, path + 'format', 'Vui lòng chọn thể thức thi đấu hợp lệ.');
+    }
+
+    var fields = ['rating_min', 'rating_max', 'max_players', 'entry_fee'];
+    for (var j = 0; j < fields.length; j++) {
+      var field = fields[j];
+      if (!present(event[field])) continue;
+      var number = Number(event[field]);
+
+      if (!isFinite(number) || number < 0) {
+        return fail(2, path + field, 'Vui lòng nhập số hợp lệ từ 0 trở lên.');
+      }
+      if (field === 'max_players' &&
+          (number < 2 || Math.floor(number) !== number)) {
+        return fail(2, path + field, 'Số đội tối đa phải là số nguyên từ 2 trở lên.');
+      }
+    }
+
+    if (present(event.rating_min) && present(event.rating_max) &&
+        Number(event.rating_min) > Number(event.rating_max)) {
+      return fail(2, path + 'rating_min', 'Trình độ thấp nhất phải nhỏ hơn hoặc bằng trình độ cao nhất.');
+    }
+  }
+
+  return { ok: true, step: null, field: null, reason: null };
+}
+
+function buildTournamentSave(form, ids, nowIso) {
+  function text(value) {
+    return String(value == null ? '' : value).trim();
+  }
+
+  function optionalNumber(value) {
+    return value === null || value === undefined || text(value) === ''
+      ? null : Number(value);
+  }
+
+  var startDate = text(form.start_date);
+
+  return {
+    tournament: {
+      id: ids.tournament,
+      data: {
+        name: text(form.name),
+        start_date: startDate,
+        end_date: text(form.end_date) || startDate,
+        venue: text(form.venue) || 'Sân AMZ Pickleball',
+        court_count: Number(form.court_count),
+        status: text(form.status) || 'open',
+        description: text(form.description),
+        created_at: nowIso
+      }
+    },
+    events: (form.events || []).map(function(event, index) {
+      var settings = getEventSettings(event);
+      return {
+        id: ids.events[index],
+        data: {
+          tournament_id: ids.tournament,
+          name: text(event.name),
+          event_type: event.event_type,
+          status: 'open',
+          rating_min: optionalNumber(event.rating_min),
+          rating_max: optionalNumber(event.rating_max),
+          max_players: optionalNumber(event.max_players),
+          entry_fee: optionalNumber(event.entry_fee) || 0,
+          format: settings.format,
+          third_place: settings.format !== 'round_robin' && settings.thirdPlace,
+          advance_per_group: settings.advancePerGroup
+        }
+      };
+    })
+  };
 }
