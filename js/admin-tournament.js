@@ -1,13 +1,14 @@
 // Tournament page of admin.html: tournament cards, the 3-step "create" dialog and the "Đội" tab.
-// The "Sơ đồ" tab lives in admin-bracket.js. Data and saving helpers are globals of admin.html.
+// The "Sơ đồ" tab lives in admin-bracket.js, "Lịch & điểm" and "Xếp hạng" in admin-matches.js. Data and saving helpers are globals of admin.html.
 
 /* global window, document, sessionStorage, setTimeout, confirm, firebase, _fsdb, _contactsAvailable, players, tournaments, events, registrations, groups, matches, webRegistrations,
    currentTournamentId:writable, currentEventId:writable, _bracketEventId:writable, esc, toast, showToastError, showLoading, showPage, goPage, openModal, closeModal, getOpenModal, loadAll,
    getTeamName, isDoublesEvent, eventTypeName, tournamentStatusName, tournamentStatusClass, statusLabel, formatDateDMY, syncDateDmyDisplay, eventsOfTournament, newDocId,
    openTournamentModal, deleteTournament, openEventModal, deleteEvent, approveWebReg, rejectWebReg, webRegPhotoHtml, webRegGender, confirmPayment, checkinReg, rejectReg2, deleteReg2, openReg2Modal,
    findOccupyingRegistrations, splitPlayerRecord, normalizePhone, validPhone, renderPlayers2, renderEloTable, renderRegistrations2, updateCounts2, populateTournamentSelects, updateAutoPairStatus, onImportModeChange, onImportTournamentChange,
-   getEventSettings, formatSummary, matchState, MATCH_STATE_LABELS, matchProgress, foldVietnamese, normalizeSeed, validateTournamentForm, buildTournamentSave, waitingTeamLabel, BracketUI */
+   getEventSettings, formatSummary, matchState, MATCH_STATE_LABELS, matchProgress, foldVietnamese, normalizeSeed, validateTournamentForm, buildTournamentSave, waitingTeamLabel, eventWaitingForKnockout, orphanRecords, BracketUI, MatchesUI */
 
+var TOUR_TABS = [{ id: 'teams', label: 'Đội' }, { id: 'bracket', label: 'Sơ đồ' }, { id: 'matches', label: 'Lịch & điểm' }, { id: 'standings', label: 'Xếp hạng' }];
 var EVENT_TYPES = ['mens_doubles', 'womens_doubles', 'mixed', 'mens_singles', 'womens_singles'];
 var FORMAT_OPTIONS = [
   { value: 'groups_knockout', name: 'Chia bảng + loại trực tiếp', icon: 'M2 3h12v8H2zM2 21h12v8H2zM14 7h8v18h-8M22 16h8', hint: 'Đấu trong bảng trước, đội đứng đầu vào vòng loại. Cần từ 4 đội.' },
@@ -44,7 +45,10 @@ var TourUI = {
     return groups.concat(matches).some(function(x) { return x.event_id === evId; });
   },
   nextTab: function(evId) {
-    return registrations.filter(function(r) { return r.event_id === evId && r.status === 'confirmed'; }).length < 2 ? 'teams' : 'bracket';
+    if (!TourUI.hasBracket(evId)) return registrations.filter(function(r) { return r.event_id === evId && r.status === 'confirmed'; }).length < 2 ? 'teams' : 'bracket';
+    var list = matches.filter(function(m) { return m.event_id === evId; });
+    if (!list.length || eventWaitingForKnockout([evId])) return 'bracket';
+    return list.some(function(m) { return matchState(m) !== 'done'; }) ? 'matches' : 'standings';
   },
   remember: function(open) {
     sessionStorage.setItem('amz_admin_tour', JSON.stringify(Object.assign({ open: open }, TourUI.state)));
@@ -73,17 +77,43 @@ function tournamentDates(t) {
 }
 
 function renderTournamentList() {
+  var focus = focusSelectors(document.activeElement, '#page-tournaments', '#page-tournaments');
+  renderOrphans();
   var list = tournaments.slice().sort(function(a, b) { return String(b.start_date || '').localeCompare(String(a.start_date || '')); });
   document.getElementById('tournaments-list').innerHTML = list.map(function(t) {
     var ids = eventsOfTournament(t.id).map(function(e) { return e.id; });
     var teams = ids.reduce(function(n, id) { return n + TourUI.activeRegs(id).length; }, 0);
     var progress = matchProgress(matches.filter(function(m) { return ids.indexOf(m.event_id) >= 0; }));
+    var waiting = webRegistrations.filter(function(w) { return w.status === 'pending' && ids.indexOf(w.event_id) >= 0; }).length;
     return '<button type="button" class="tour-card" data-action="open-tournament" data-id="' + esc(t.id) + '">' +
       '<span class="tour-card-top"><span class="tour-card-name">' + esc(t.name) + '</span><span class="badge ' + tournamentStatusClass(t.status) + '">' + esc(tournamentStatusName(t.status)) + '</span></span>' +
       '<span class="tour-meta">' + esc(tournamentDates(t)) + ' · ' + esc(t.court_count || '?') + ' sân</span>' +
-      '<span class="tour-meta">' + ids.length + ' nội dung · ' + teams + ' đội</span>' + progressHTML(progress) + '</button>';
+      '<span class="tour-meta">' + ids.length + ' nội dung · ' + teams + ' đội</span>' + progressHTML(progress) +
+      (waiting ? '<span class="badge badge-orange tour-card-todo">' + waiting + ' đơn chờ duyệt</span>' : '') + '</button>';
   }).join('') || '<div class="card empty-state"><p>Chưa có giải đấu nào</p><button type="button" class="btn btn-primary" data-action="new-tournament">+ Tạo giải đầu tiên</button></div>';
+  if (focus) restoreFocus(focus.concat('#tours-title'));
   refreshTournamentPage();
+}
+
+// Requests and teams whose event was deleted have no tournament page to be handled on.
+function renderOrphans() {
+  var lost = orphanRecords();
+  document.getElementById('tour-orphans').innerHTML = !lost.web.length && !lost.regs.length ? '' :
+    '<section class="card tour-block"><h2>Của nội dung đã xóa</h2><p class="tour-meta">Nội dung thi đấu của các mục này không còn. Hãy từ chối, xóa, hoặc bấm Sửa để chuyển đăng ký sang nội dung khác.</p><div class="web-list">' +
+    lost.web.map(function(w) { return webCardHTML(w, w.event_name || ''); }).join('') + lost.regs.map(function(r) {
+      return '<div class="web-card" data-id="' + esc(r.id) + '"><div class="web-info"><strong>' + esc(getTeamName(r.id)) + '</strong><div class="tour-meta">Đăng ký · ' + esc(statusLabel(r.status)) + '</div></div>' +
+        '<div class="tour-actions">' + [['reg-edit', 'Sửa'], ['reg-reject', 'Từ chối'], ['reg-delete', 'Xóa']].map(function(a) {
+          return '<button type="button" class="btn btn-outline' + (a[0] === 'reg-delete' ? ' tour-danger' : '') + '" data-action="' + a[0] + '" data-id="' + esc(r.id) + '" aria-label="' + esc(a[1] + ' đăng ký ' + getTeamName(r.id)) + '">' + a[1] + '</button>';
+        }).join('') + '</div></div>';
+    }).join('') + '</div></section>';
+}
+
+// A request from the website. With `lostEvent` (the name of a deleted event) it can only be rejected.
+function webCardHTML(w, lostEvent) {
+  return '<div class="web-card">' + webRegPhotoHtml(w.player_photo, 'Ảnh ' + (w.player_name || 'VĐV')) + (w.partner_photo ? webRegPhotoHtml(w.partner_photo, 'Ảnh ' + (w.partner_name || 'đồng đội')) : '') + '<div class="web-info"><strong>' + esc(w.player_name) + (w.partner_name ? ' / ' + esc(w.partner_name) : '') + '</strong>' +
+    '<div class="tour-meta">' + esc([lostEvent, w.player_phone, w.player_email, w.level ? 'Trình ' + w.level : '', w.created_at ? 'Gửi ' + formatDateDMY(String(w.created_at).substring(0, 10)) : '', w.note].filter(Boolean).join(' · ')) + '</div></div>' +
+    '<div class="tour-actions">' + (lostEvent === undefined ? '<button type="button" class="btn btn-primary" data-action="web-approve" data-id="' + esc(w.id) + '">Duyệt</button>' : '') +
+    '<button type="button" class="btn btn-outline" data-action="web-reject" data-id="' + esc(w.id) + '">Từ chối</button></div></div>';
 }
 
 // ---- Page ----
@@ -94,21 +124,11 @@ function openTournamentPage(tId, evId, tab) {
   if (!evId && !tab) tab = last.tab;
   var ev = list.find(function(e) { return e.id === (evId || last.eventId); }) || list.find(function(e) { return e.id === currentEventId; }) || list[0];
   TourUI.seedErrors = {};
-  TourUI.state = { tournamentId: tId, eventId: ev ? ev.id : '', tab: tab === 'teams' || tab === 'bracket' ? tab : ev ? TourUI.nextTab(ev.id) : 'teams' };
+  TourUI.state = { tournamentId: tId, eventId: ev ? ev.id : '', tab: TOUR_TABS.some(function(x) { return x.id === tab; }) ? tab : ev ? TourUI.nextTab(ev.id) : 'teams' };
   showPage('tournament');
   refreshTournamentPage();
   document.getElementById('tour-name').focus({ preventScroll: true });
   window.scrollTo(0, 0);
-}
-
-// Schedule, scores and standings are still separate pages: open them on this tournament and event.
-function openContextPage(page) {
-  goPage(page);
-  [['-tournament', TourUI.state.tournamentId], ['-event', TourUI.state.eventId]].forEach(function(pair) {
-    var select = document.getElementById(page + pair[0]);
-    select.value = pair[1];
-    select.dispatchEvent(new window.Event('change'));
-  });
 }
 
 function tourHeadHTML(t, ev) {
@@ -131,31 +151,40 @@ function tourHeadHTML(t, ev) {
     var on = TourUI.state.tab === id;
     return '<button type="button" role="tab" class="tab-btn' + (on ? ' active' : '') + '" id="tab-' + id + '" data-action="tab" data-tab="' + id + '" aria-controls="tour-panel" aria-selected="' + on + '" tabindex="' + (on ? 0 : -1) + '">' + label + '</button>';
   }
-  function link(page, label) { return '<button type="button" class="tab-btn" data-action="go" data-to="' + page + '">' + label + ' ›</button>'; }
-  return html + '<div class="tour-tabs"><div role="tablist" aria-label="Phần của nội dung">' + tabButton('teams', 'Đội') + tabButton('bracket', 'Sơ đồ') + '</div>' +
-    link('schedule', 'Xếp lịch') + link('scores', 'Nhập điểm') + link('standings', 'Xếp hạng') + '</div>';
+  return html + '<div class="tour-tabs"><div role="tablist" aria-label="Phần của nội dung">' + TOUR_TABS.map(function(x) { return tabButton(x.id, esc(x.label)); }).join('') + '</div></div>';
 }
 
-// How to find a control again after the page is redrawn: its id or data attributes, then the row or match it was in.
-function focusSelectors(el) {
-  if (!el || !document.getElementById('page-tournament').contains(el)) return null;
-  function attr(k) { return '[data-' + k + '="' + window.CSS.escape(el.dataset[k]) + '"]'; }
-  var keys = ['action', 'id', 'tab', 'to', 'part'].filter(function(k) { return el.dataset[k]; });
-  return [el.id ? '#' + window.CSS.escape(el.id) : keys.map(attr).join(''), el.dataset.id ? '#tour-body ' + attr('id') : ''].filter(Boolean);
+// How to find a control again after `page` is redrawn: its id or data attributes, then the row or match it was in.
+function focusSelectors(el, page, body) {
+  page = page || '#page-tournament';
+  body = body || '#tour-body';
+  if (!el || !el.closest(page)) return null;
+  function attr(node, k) { return '[data-' + k + '="' + window.CSS.escape(node.dataset[k]) + '"]'; }
+  var own = el.id ? '#' + window.CSS.escape(el.id) : ['action', 'id', 'tab', 'part', 'filter'].filter(function(k) { return el.dataset[k]; }).map(function(k) { return attr(el, k); }).join('');
+  var row = el.closest(body + ' [data-id]');
+  return [own && page + ' ' + own, row && body + ' ' + attr(row, 'id')].filter(Boolean);
 }
 
-// Focuses the first one that is still there, else the open tab, so the keyboard never starts over at the top.
-function restoreTourFocus(selectors) {
-  selectors.concat('#tab-' + TourUI.state.tab, '#tour-name').some(function(selector) {
-    var el = document.querySelector('#page-tournament ' + selector);
-    if (el && el !== document.activeElement) el.focus({ preventScroll: true });
-    return el && el === document.activeElement;
+// Focuses the first one that is still there.
+function restoreFocus(selectors) {
+  selectors.some(function(selector) {
+    var el = document.querySelector(selector);
+    if (!el) return false;
+    if (el !== document.activeElement) {
+      el.focus({ preventScroll: true });
+      // Setting the value again puts the cursor after the last character, where it was while typing.
+      if (el.matches('.score-input, input[type="search"]')) { var value = el.value; el.value = ''; el.value = value; }
+    }
+    return el === document.activeElement;
   });
 }
+// Falls back to the open tab, so the keyboard never starts over at the top.
+function restoreTourFocus(selectors) { restoreFocus(selectors.concat('#tab-' + TourUI.state.tab, '#tour-name')); }
 
 // Redraws the page if it is open. Text still being typed and the focused control are kept.
 function refreshTournamentPage() {
   if (!TourUI.isOpen()) return;
+  MatchesUI.flushTime();
   var state = TourUI.state;
   var t = tournaments.find(function(x) { return x.id === state.tournamentId; });
   if (!t) { TourUI.remember(false); goPage('tournaments'); return; }
@@ -169,8 +198,8 @@ function refreshTournamentPage() {
 
   var page = document.getElementById('page-tournament');
   var focus = focusSelectors(document.activeElement);
-  var typed = Array.prototype.filter.call(page.querySelectorAll('#tour-body input.keep'), function(i) { return i.value !== i.defaultValue; })
-    .map(function(i) { return { id: i.id, value: i.value }; });
+  var typed = Array.prototype.filter.call(page.querySelectorAll('#tour-body input.keep'), function(i) { return i.value !== i.defaultValue && !i.validity.badInput; })
+    .map(function(i) { return { id: i.id, type: i.type, value: i.value }; });
   TourUI.rendering = true;
   document.getElementById('tour-head').innerHTML = tourHeadHTML(t, ev);
   var panel = document.getElementById('tour-panel');
@@ -178,9 +207,9 @@ function refreshTournamentPage() {
   else { panel.removeAttribute('role'); panel.removeAttribute('aria-labelledby'); }
   document.getElementById('tour-body').innerHTML = !ev
     ? '<div class="card empty-state"><p>Giải chưa có nội dung thi đấu nào.</p><button type="button" class="btn btn-primary" data-action="new-event">+ Thêm nội dung</button></div>'
-    : state.tab === 'teams' ? teamsTabHTML(ev) : BracketUI.html(ev);
+    : state.tab === 'teams' ? teamsTabHTML(ev) : state.tab === 'bracket' ? BracketUI.html(ev) : state.tab === 'matches' ? MatchesUI.scheduleHTML(ev) : MatchesUI.standingsHTML(ev);
   refreshPairing(ev);
-  typed.forEach(function(x) { var el = document.getElementById(x.id); if (el) el.value = x.value; });
+  typed.forEach(function(x) { var el = document.getElementById(x.id); if (el && el.type === x.type) el.value = x.value; });
   if (focus) restoreTourFocus(focus);
   TourUI.rendering = false;
 }
@@ -193,6 +222,11 @@ function refreshPairing(ev) {
   if (key === TourUI.pairKey) return;
   TourUI.pairKey = key;
   updateAutoPairStatus(ev ? ev.id : null);
+}
+
+function matchHit(match, query) {
+  var words = foldVietnamese(query);
+  return !!words && [match.team_a_id, match.team_b_id].some(function(id) { return id && foldVietnamese(getTeamName(id)).indexOf(words) >= 0; });
 }
 
 // One match, used by the group cards and the knockout tree. Matches ready to play open the score dialog.
@@ -218,12 +252,7 @@ function teamsTabHTML(ev) {
   var doubles = isDoublesEvent(ev.id);
   var html = '';
   if (web.length) {
-    html += '<section class="card tour-block"><h2>Đơn từ website chờ duyệt (' + web.length + ')</h2><div class="web-list">' + web.map(function(w) {
-      return '<div class="web-card">' + webRegPhotoHtml(w.player_photo, 'Ảnh ' + (w.player_name || 'VĐV')) + (w.partner_photo ? webRegPhotoHtml(w.partner_photo, 'Ảnh ' + (w.partner_name || 'đồng đội')) : '') + '<div class="web-info"><strong>' + esc(w.player_name) + (w.partner_name ? ' / ' + esc(w.partner_name) : '') + '</strong>' +
-        '<div class="tour-meta">' + esc([w.player_phone, w.player_email, w.level ? 'Trình ' + w.level : '', w.created_at ? 'Gửi ' + formatDateDMY(String(w.created_at).substring(0, 10)) : '', w.note].filter(Boolean).join(' · ')) + '</div></div>' +
-        '<div class="tour-actions"><button type="button" class="btn btn-primary" data-action="web-approve" data-id="' + esc(w.id) + '">Duyệt</button>' +
-        '<button type="button" class="btn btn-outline" data-action="web-reject" data-id="' + esc(w.id) + '">Từ chối</button></div></div>';
-    }).join('') + '</div></section>';
+    html += '<section class="card tour-block"><h2>Đơn từ website chờ duyệt (' + web.length + ')</h2><div class="web-list">' + web.map(function(w) { return webCardHTML(w); }).join('') + '</div></section>';
   }
   if (TourUI.hasBracket(ev.id)) {
     html += '<div class="hint-box">Sơ đồ đã chốt. Đội mới không tự vào bảng: muốn thêm đội vào thi đấu, hãy bấm "Chia lại từ đầu" ở tab Sơ đồ khi chưa có kết quả.</div>';
@@ -561,7 +590,6 @@ Object.assign(TourUI.actions, {
   'edit-event': function() { openEventModal(TourUI.state.eventId); },
   'delete-event': function() { deleteEvent(TourUI.state.eventId); },
   'tab': function(d) { TourUI.seedErrors = {}; TourUI.state.tab = d.tab; refreshTournamentPage(); },
-  'go': function(d) { openContextPage(d.to); },
   'web-approve': function(d) { approveWebReg(d.id); },
   'web-reject': function(d) { rejectWebReg(d.id); },
   'reg-pay': function(d) { confirmPayment(d.id); },
@@ -646,7 +674,8 @@ document.addEventListener('keydown', function(e) {
   var el = e.target;
   if (el.matches('[role="tab"]') && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(e.key) >= 0) {
     e.preventDefault();
-    TourUI.actions.tab({ tab: e.key === 'Home' ? 'teams' : e.key === 'End' ? 'bracket' : TourUI.state.tab === 'teams' ? 'bracket' : 'teams' });
+    var last = TOUR_TABS.length - 1, at = TOUR_TABS.findIndex(function(x) { return x.id === TourUI.state.tab; });
+    TourUI.actions.tab({ tab: TOUR_TABS[e.key === 'Home' ? 0 : e.key === 'End' ? last : e.key === 'ArrowRight' ? (at === last ? 0 : at + 1) : (at ? at - 1 : last)].id });
     document.getElementById('tab-' + TourUI.state.tab).focus();
   } else if (e.key === 'Enter' && el.dataset.seed) {
     saveSeed(el);
