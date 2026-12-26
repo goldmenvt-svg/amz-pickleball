@@ -44,10 +44,13 @@ check('suggestGroupCount and validateGroupCount', () => {
   assert.strictEqual(h.suggestGroupCount(12), 3);
   assert.strictEqual(h.suggestGroupCount(16), 4);
   assert.strictEqual(h.suggestGroupCount(24), 6);
-  assert.strictEqual(h.suggestGroupCount(64), 8);
+  assert.strictEqual(h.suggestGroupCount(64), 16);
+  assert.strictEqual(h.suggestGroupCount(37), 8);
+  assert.strictEqual(h.suggestGroupCount(48), 12);
   assert.strictEqual(h.validateGroupCount(8, 2).ok, true);
   assert.strictEqual(h.validateGroupCount(5, 3).ok, false);
-  assert.strictEqual(h.validateGroupCount(40, 9).ok, false);
+  assert.strictEqual(h.validateGroupCount(40, 9).ok, true);
+  assert.strictEqual(h.validateGroupCount(40, 17).ok, false);
   assert.strictEqual(h.validateGroupCount(1, 1).ok, false);
 });
 
@@ -280,19 +283,19 @@ check('calculatePairAdjustedScore keeps ADR-0007 gender adjustment', () => {
 
 // ---- Formats, limits and match counts ----
 check('nội dung cũ không ghi thể thức dùng mặc định', () => {
-  const legacy = { format: 'groups_knockout', thirdPlace: false, advancePerGroup: 2, drawMethod: 'seeded' };
+  const legacy = { format: 'groups_knockout', thirdPlace: false, advancePerGroup: 2, drawMethod: 'seeded', knockoutSlots: null };
   deq(h.getEventSettings({}), legacy);
   deq(h.getEventSettings(undefined), legacy);
   deq(h.getEventSettings({ format: 'lạ', advance_per_group: 9, draw_method: 'x', third_place: 'có' }), legacy);
   deq(h.getEventSettings({ format: 'knockout', advance_per_group: 1, draw_method: 'random', third_place: true }),
-    { format: 'knockout', thirdPlace: true, advancePerGroup: 1, drawMethod: 'random' });
+    { format: 'knockout', thirdPlace: true, advancePerGroup: 1, drawMethod: 'random', knockoutSlots: null });
 });
 check('giới hạn số đội từng thể thức', () => {
   const ok = (format, teamCount, groupCount = 1) => h.validateDraw({ format, teamCount, groupCount, advancePerGroup: 2 }).ok;
   deq([1, 2, 12, 13].map((n) => ok('round_robin', n)), [false, true, true, false]);
   deq([3, 4].map((n) => ok('groups_knockout', n)), [false, true]);
   deq([1, 2, 64, 65].map((n) => ok('knockout', n)), [false, true, true, false]);
-  assert.strictEqual(ok('groups_knockout', 40, 9), false);
+  assert.strictEqual(ok('groups_knockout', 40, 17), false);
   assert.strictEqual(ok('groups_knockout', 7, 4), false);
   assert.strictEqual(ok('groups_knockout', 40, 1), false, '780 trận không lưu được một lần');
 });
@@ -558,7 +561,7 @@ check('chia bảng theo hạt giống ghi đủ các trường như trước', (
   assert.strictEqual(save.matches[0].data.group_id, 'groups-0');
   deq(save.eventUpdate, {
     draw_seed: 'ABCD-EFGH', draw_group_count: 2, draw_algo_version: 2, draw_method: 'seeded', draw_adjusted: false,
-    bracket_revision: 3, knockout_generated: false, knockout_match_ids: [], final_match_id: null,
+    bracket_revision: 3, knockout_generated: false, knockout_match_ids: [], final_match_id: null, knockout_slots: null,
   });
 });
 check('loại trực tiếp: không tạo bảng, ghi luôn vòng loại', () => {
@@ -604,13 +607,106 @@ check('cột sơ đồ của giải cũ thiếu round_index vẫn đúng thứ t
   deq(r.columns.map((c) => c.matches.map((m) => m.id)), [['s1', 's2'], ['f']]);
   assert.strictEqual(r.thirdPlace, null);
 });
+const previewCards = (groupCount, settings) => {
+  const tree = plain(h.knockoutTree(h.previewGroupKnockout(groupCount, settings)));
+  return tree.columns.flatMap((c) => c.cells).concat(tree.thirdPlace).filter(Boolean)
+    .map((c) => ({ round_type: c.match.round_type, bracket_pos: c.match.bracket_pos, code: c.code, a: c.match.team_a_id || c.fromA, b: c.match.team_b_id || c.fromB }));
+};
 check('khung vòng loại dự kiến khớp cách ghép thật', () => {
-  const r = plain(h.previewGroupKnockout(2, h.getEventSettings({ third_place: true })));
+  const r = previewCards(2, h.getEventSettings({ third_place: true }));
   deq(r.slice(0, 2).map((m) => [m.a, m.b]), [['Nhất bảng A', 'Nhì bảng B'], ['Nhất bảng B', 'Nhì bảng A']]);
-  deq(r.slice(2), [{ round_type: 'final', a: null, b: null }, { round_type: 'third_place', a: null, b: null }]);
-  deq(plain(h.previewGroupKnockout(1, h.getEventSettings({}))).slice(0, 2).map((m) => [m.a, m.b]), [['Nhất bảng A', 'Hạng 4 bảng A'], ['Nhì bảng A', 'Hạng 3 bảng A']]);
-  const three = plain(h.previewGroupKnockout(3, h.getEventSettings({})));
-  assert.strictEqual(three.filter((m) => m.round_type === 'semifinal' && m.a).length, 2, 'hai đội được miễn vòng 1 nằm sẵn ở bán kết');
+  deq(r.slice(2).map((m) => [m.round_type, m.code, m.a, m.b]), [['final', 'CK', 'Thắng BK1', 'Thắng BK2'], ['third_place', 'Hạng 3', 'Thua BK1', 'Thua BK2']]);
+  deq(previewCards(1, h.getEventSettings({})).slice(0, 2).map((m) => [m.a, m.b]), [['Nhất bảng A', 'Hạng 4 bảng A'], ['Nhì bảng A', 'Hạng 3 bảng A']]);
+  const three = previewCards(3, h.getEventSettings({}));
+  assert.strictEqual(three.filter((m) => m.round_type === 'semifinal' && /^Nhất/.test(m.a)).length, 2, 'hai đội được miễn vòng 1 nằm sẵn ở bán kết');
+});
+check('sơ đồ dự kiến 6 bảng: mã trận, đội vào thẳng và đường đi khớp nhau', () => {
+  const r = previewCards(6, h.getEventSettings({}));
+  deq(r.map((m) => [m.code, m.bracket_pos, m.a, m.b]), [
+    ['Trận 1', 2, 'Nhì bảng B', 'Nhì bảng C'], ['Trận 2', 4, 'Nhất bảng E', 'Nhì bảng F'],
+    ['Trận 3', 6, 'Nhì bảng A', 'Nhì bảng D'], ['Trận 4', 8, 'Nhất bảng F', 'Nhì bảng E'],
+    ['TK1', 1, 'Nhất bảng A', 'Thắng trận 1'], ['TK2', 2, 'Nhất bảng D', 'Thắng trận 2'],
+    ['TK3', 3, 'Nhất bảng B', 'Thắng trận 3'], ['TK4', 4, 'Nhất bảng C', 'Thắng trận 4'],
+    ['BK1', 1, 'Thắng TK1', 'Thắng TK2'], ['BK2', 2, 'Thắng TK3', 'Thắng TK4'],
+    ['CK', 1, 'Thắng BK1', 'Thắng BK2'],
+  ]);
+});
+// Sơ đồ 16 đội của chủ dự án: bảng A, B có 5 đội; C, D, E, F có 4 đội.
+const OWNER_SLOTS = ['r1g0', 'r3b1', 'r1g2', 'r3g1', 'r1g1', 'r3g0', 'r2g3', 'r2g2', 'r1g4', 'r3b2', 'r1g5', 'r2g1', 'r1g3', 'r2g5', 'r2g4', 'r2g0'];
+const SIZES = [5, 5, 4, 4, 4, 4];
+check('cặp tự chọn: sơ đồ 16 đội có hạng 3 hợp lệ và hiện đúng tên', () => {
+  assert.strictEqual(h.checkKnockoutSlots(OWNER_SLOTS, SIZES).ok, true);
+  const r = previewCards(6, h.getEventSettings({ knockout_slots: OWNER_SLOTS }));
+  deq(r.slice(0, 4).map((m) => [m.a, m.b]), [['Nhất bảng A', 'Hạng 3 cao nhất'], ['Nhất bảng C', 'Hạng 3 bảng B'], ['Nhất bảng B', 'Hạng 3 bảng A'], ['Nhì bảng D', 'Nhì bảng C']]);
+  assert.strictEqual(r.length, 15);
+});
+check('cặp tự chọn: hạng 3 cao nhất chỉ xét các bảng chưa chọn hạng 3, so theo trung bình mỗi trận', () => {
+  const row = (id, wins, losses, f, a) => ({ regId: id, wins, losses, ptsFor: f, ptsAgainst: a });
+  const rows = SIZES.map((size, g) => Array.from({ length: size }, (_, i) => row('g' + g + 'r' + (i + 1), 1, 2, 20, 30)));
+  rows[0][2] = row('g0r3', 3, 1, 44, 20); // đã vào thẳng, không được tính là hạng 3 cao nhất
+  rows[4][2] = row('g4r3', 1, 2, 28, 30);
+  rows[5][2] = row('g5r3', 1, 2, 25, 30);
+  const ids = plain(h.resolveKnockoutSlots(OWNER_SLOTS, rows));
+  deq([ids[0], ids[1], ids[5], ids[9]], ['g0r1', 'g4r3', 'g0r3', 'g5r3']);
+  const plan = plain(h.planKnockout({ slots: ids, thirdPlace: true }));
+  deq([plan.ok, plan.bracketSize, plan.byes, plan.qualifiers.length, plan.matches.length], [true, 16, 0, 16, 16]);
+  const uneven = [[row('a1', 3, 0, 33, 9), row('a2', 2, 2, 40, 40)], [row('b1', 3, 0, 33, 9), row('b2', 2, 1, 30, 25)]];
+  deq(plain(h.resolveKnockoutSlots(['r2b1', 'r1g0'], uneven)), ['b2', 'a1'], 'thắng 2/3 hơn thắng 2/4');
+});
+check('cặp tự chọn: chọn đội đang ở ô khác thì đổi chỗ, hạng 3 cao nhất tự đánh số lại', () => {
+  deq(plain(h.changeKnockoutSlot(['r1g0', 'r2g1', 'r1g1', 'r2g0'], 1, 'r2g0')), ['r1g0', 'r2g0', 'r1g1', 'r2g1']);
+  deq(plain(h.changeKnockoutSlot(['r1g0', 'r3b1', 'r1g1', 'r3b2'], 1, 'r3g0')), ['r1g0', 'r3g0', 'r1g1', 'r3b1']);
+  deq(plain(h.changeKnockoutSlot(['r1g0', 'r3b1', 'r1g1', 'r3b2'], 1, 'r3b2')), ['r1g0', 'r3b2', 'r1g1', 'r3b1']);
+});
+check('cặp tự chọn: từ chối ô trùng, trận trống, hạng không có', () => {
+  const bad = (slots, re) => { const c = h.checkKnockoutSlots(slots, [4, 4]); assert.strictEqual(c.ok, false, slots.join()); assert.match(c.reason, re); };
+  bad(['r1g0', 'r1g0', 'r1g1', 'r2g1'], /hai ô/);
+  bad(['', '', 'r1g1', 'r2g1'], /ít nhất một đội/);
+  bad(['r1g0', 'r5g1', 'r1g1', 'r2g1'], /không có/);
+  bad(['r1g0', 'r1g2', 'r1g1', 'r2g1'], /không có/);
+  bad(['r1g0', 'r3b1', 'r3g0', 'r3g1'], /Không đủ bảng/);
+  bad(['r1g0', 'r1g1', 'r2g0'], /Khung/);
+  bad(['r1g0', 'x'], /không có/);
+  assert.strictEqual(h.checkKnockoutSlots(['r1g0', '', 'r1g1', 'r2g1'], [4, 4]).ok, true, 'được miễn');
+});
+check('từ 4 đến 64 đội: mọi số bảng hợp lệ đều chia đều và mọi khung vòng loại đều dùng được', () => {
+  for (let n = 4; n <= 64; n++) {
+    assert.strictEqual(h.validateDraw({ format: 'groups_knockout', teamCount: n, groupCount: h.suggestGroupCount(n), advancePerGroup: 2 }).ok, true, n + ' đội');
+    for (let g = 1; g <= 16; g++) {
+      if (!h.validateGroupCount(n, g).ok) continue;
+      const sizes = plain(h.groupSizes(n, g));
+      assert.strictEqual(sizes.reduce((a, b) => a + b), n);
+      assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1);
+      for (let size = 2; size <= n; size *= 2) {
+        const slots = plain(h.suggestKnockoutSlots(sizes, size)), c = h.checkKnockoutSlots(slots, sizes);
+        assert.ok(c.ok && slots.filter(Boolean).length === size, `${n} đội, ${g} bảng, khung ${size}: ${c.reason}`);
+      }
+    }
+  }
+});
+check('nhất và nhì cùng bảng ở hai nửa sơ đồ, chỉ gặp lại ở chung kết', () => {
+  for (let g = 2; g <= 16; g++) {
+    const slots = plain(h.defaultKnockoutSlots(g, h.getEventSettings({})));
+    const half = (s) => Math.floor(slots.indexOf(s) / (slots.length / 2));
+    for (let i = 0; i < g; i++) assert.notStrictEqual(half('r1g' + i), half('r2g' + i), `${g} bảng, bảng ${i + 1}`);
+    assert.strictEqual(new Set(slots.filter(Boolean)).size, 2 * g);
+  }
+});
+check('mô tả số đội mỗi bảng', () => {
+  assert.strictEqual(h.groupSizesText(37, 8), '5 bảng 5 đội, 3 bảng 4 đội');
+  assert.strictEqual(h.groupSizesText(32, 8), 'mỗi bảng 4 đội');
+});
+check('cặp tự chọn: gợi ý sẵn khung 4, 8, 16 đội đều hợp lệ; tổng số trận tính theo khung', () => {
+  [4, 8, 16].forEach((size) => {
+    const slots = plain(h.suggestKnockoutSlots(SIZES, size));
+    assert.strictEqual(slots.length, size);
+    assert.ok(slots.every(Boolean));
+    assert.strictEqual(h.checkKnockoutSlots(slots, SIZES).ok, true, h.checkKnockoutSlots(slots, SIZES).reason);
+  });
+  assert.strictEqual(h.countDrawMatches({ format: 'groups_knockout', teamCount: 26, groupCount: 6, advancePerGroup: 2, thirdPlace: true, knockoutSlots: OWNER_SLOTS }).knockout, 16);
+  deq(plain(h.advancingRanks(h.getEventSettings({ knockout_slots: OWNER_SLOTS }), 0, 6)), [1, 2, 3]);
+  deq(plain(h.advancingRanks(h.getEventSettings({ knockout_slots: OWNER_SLOTS }), 4, 6)), [1, 2]);
+  deq(plain(h.advancingRanks(h.getEventSettings({}), 4, 6)), [1, 2]);
 });
 check('tìm tên không phân biệt dấu', () => {
   assert.strictEqual(h.foldVietnamese('  ĐẶNG  Quốc Hưng '), 'dang quoc hung');

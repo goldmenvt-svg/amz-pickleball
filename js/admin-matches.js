@@ -3,8 +3,8 @@
 
 /* global document, setTimeout, clearTimeout, TourUI, tournaments, events, groups, matches, registrations, currentTournamentId:writable, _fsdb, _scoreDrafts, esc, toast, showToastError,
    getTeamName, waitingTeamLabel, roundLabelVi, formatDateDMY, eventsOfTournament, activeTournament, eventWaitingForKnockout, findScheduleConflicts, reloadAfterRemoteChange,
-   scoreSideHTML, rememberScoreDraft, submitScore, matchHit, foundText, groupTableHTML, focusSelectors, restoreFocus, refreshTournamentPage,
-   getEventSettings, advancingPerGroup, matchState, MATCH_STATE_LABELS, matchSections, filterMatches, sortByTime, timeInputMode, scheduledTime, eventPodium */
+   scoreSideHTML, rememberScoreDraft, submitScore, matchHit, foundText, groupTableHTML, knockoutHTML, focusSelectors, restoreFocus, refreshTournamentPage,
+   getEventSettings, advancingRanks, matchState, MATCH_STATE_LABELS, matchSections, filterMatches, sortByTime, timeInputMode, scheduledTime, eventPodium */
 
 var MATCH_FILTERS = [['all', 'Tất cả'], ['pending', 'Chưa đấu'], ['done', 'Đã xong']];
 var SCHEDULE_FIELDS = { court: { column: 'court_number', label: 'sân' }, time: { column: 'scheduled_time', label: 'giờ' } };
@@ -41,7 +41,7 @@ var MatchesUI = {
         return '<button type="button" class="tour-chip" data-action="match-filter" data-filter="' + f[0] + '" aria-pressed="' + (f[0] === mode) + '">' + f[1] + ' <span>' + filterMatches(list, f[0]).length + '</span></button>';
       }).join('') + '</div><div class="bracket-search"><label class="visually-hidden" for="match-search">Tìm tên VĐV trong các trận</label>' +
       '<input class="form-input" id="match-search" type="search" autocomplete="off" placeholder="Tìm tên VĐV" value="' + esc(query) + '"><span id="match-found" role="status">' + foundText(query, view.split(' is-hit"').length - 1) + '</span></div></div></section>' +
-      (view || emptyFilterHTML(mode));
+      knockoutHTML(ev) + (view || emptyFilterHTML(mode));
   },
 
   standingsHTML: function(ev) {
@@ -54,9 +54,9 @@ var MatchesUI = {
       ? '<ol class="podium" role="list">' + podium.map(function(p) {
         return '<li class="podium-' + p.rank + '"><span class="podium-rank">Hạng ' + p.rank + '</span> <strong>' + esc(getTeamName(p.teamId)) + '</strong></li>';
       }).join('') + '</ol>'
-      : '<p class="tour-meta">' + (settings.format === 'round_robin' ? 'Hạng chung cuộc hiện khi mọi trận đã xong.' : 'Hạng chung cuộc hiện khi chung kết xong.') + '</p>') + '</section>' +
-      evGroups.map(function(g) {
-        return '<section class="card group-card"><h3>' + esc(g.name) + '</h3><div class="table-scroll">' + groupTableHTML(g, list, advancingPerGroup(settings, evGroups.length), true) + '</div></section>';
+      : '<p class="tour-meta">' + (settings.format === 'round_robin' ? 'Hạng chung cuộc hiện khi mọi trận đã xong.' : 'Hạng chung cuộc hiện khi chung kết xong.') + '</p>') + '</section>' + knockoutHTML(ev) +
+      evGroups.map(function(g, gi) {
+        return '<section class="card group-card"><h3>' + esc(g.name) + '</h3><div class="table-scroll">' + groupTableHTML(g, list, advancingRanks(settings, gi, evGroups.length), true) + '</div></section>';
       }).join('');
   }
 };

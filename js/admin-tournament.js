@@ -230,19 +230,20 @@ function matchHit(match, query) {
 }
 
 // One match, used by the group cards and the knockout tree. Matches ready to play open the score dialog.
-function matchCardHTML(match, isHit) {
+// In the tree, `cell` adds the match code and says which match a missing team comes from.
+function matchCardHTML(match, isHit, cell) {
   var state = matchState(match);
   var info = [(match.scheduled_time || '').substring(11, 16), match.court_number ? 'Sân ' + match.court_number : ''].filter(Boolean).join(' · ');
-  function side(teamId, score) {
+  function side(teamId, score, from) {
     var won = state === 'done' && match.winner_id === teamId;
-    return '<span class="mcard-team' + (won ? ' win' : '') + (teamId ? '' : ' waiting') + '"><span class="mcard-name">' + esc(teamId ? getTeamName(teamId) : waitingTeamLabel(match)) + '</span>' +
+    return '<span class="mcard-team' + (won ? ' win' : '') + (teamId ? '' : ' waiting') + '"><span class="mcard-name">' + esc(teamId ? getTeamName(teamId) : from || waitingTeamLabel(match)) + '</span>' +
       '<span class="mcard-score">' + (state === 'done' ? esc(score) : '') + '</span>' + (won ? '<span class="visually-hidden">(thắng)</span>' : '') + '</span>';
   }
   var ready = state === 'ready';
   return '<' + (ready ? 'button type="button" data-action="score"' : 'div') + ' class="mcard ' + state + (isHit ? ' is-hit' : '') + '" data-id="' + esc(match.id) + '"' + (ready ? '' : ' tabindex="-1"') + '>' +
     (ready ? '<span class="visually-hidden">Nhập điểm trận: </span>' : '') +
-    '<span class="mcard-top"><span>' + esc(info || 'Chưa xếp lịch') + '</span><span class="mcard-state">' + MATCH_STATE_LABELS[state] + '</span></span>' +
-    side(match.team_a_id, match.score_a) + side(match.team_b_id, match.score_b) + '</' + (ready ? 'button' : 'div') + '>';
+    '<span class="mcard-top"><span>' + esc(cell ? [cell.code, info].filter(Boolean).join(' · ') : info || 'Chưa xếp lịch') + '</span><span class="mcard-state">' + MATCH_STATE_LABELS[state] + '</span></span>' +
+    side(match.team_a_id, match.score_a, cell && cell.fromA) + side(match.team_b_id, match.score_b, cell && cell.fromB) + '</' + (ready ? 'button' : 'div') + '>';
 }
 
 // ---- "Đội" tab ----
