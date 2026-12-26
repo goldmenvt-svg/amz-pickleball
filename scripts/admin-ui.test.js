@@ -2,7 +2,7 @@
 // Browser tests for admin.html against an in-memory Firebase stand-in (no live services).
 // Usage: node scripts/admin-ui.test.js
 
-/* global window, document, innerWidth, getComputedStyle, goPage, matches, openReg2Modal, saveReg2, submitScore, renderScores, _scoreDrafts, rejectWebReg, getConfirmedTeamsForDraw, registrations, openTournamentPage, drawTeams, confirmDraw, resetBracket, generateKnockout, events, groups */
+/* global window, document, innerWidth, getComputedStyle, goPage, matches, openReg2Modal, saveReg2, saveRowScore, renderScores, _scoreDrafts, rejectWebReg, getConfirmedTeamsForDraw, registrations, openTournamentPage, drawTeams, confirmDraw, resetBracket, generateKnockout, events, groups */
 
 const assert = require('assert');
 const { openAdmin, closeBrowser, sampleData } = require('./helpers/admin-page');
@@ -51,12 +51,6 @@ const stubScoreCommit = (page, fails) => page.evaluate((shouldFail) => {
   };
 }, fails);
 
-function withSchedule(times) {
-  const matches = sampleData().matches;
-  Object.keys(times).forEach((id) => Object.assign(matches.find((m) => m.id === id), times[id]));
-  return { matches };
-}
-
 (async () => {
   // ---- Check-in ----
   check('sửa đăng ký giữ nguyên check-in', {}, async (page) => {
@@ -81,7 +75,7 @@ function withSchedule(times) {
     for (let i = 0; i < 3; i++) await plus.click();
     await page.fill('#sa-m2', '11');
     await page.fill('#sb-m2', '5');
-    await page.evaluate(() => submitScore('m2'));
+    await page.evaluate(() => saveRowScore('m2', 's'));
     assert.strictEqual(await page.locator('#sa-m2').count(), 0);
     assert.strictEqual(await page.inputValue('#sa-m3'), '9');
     assert.strictEqual(await page.inputValue('#sb-m3'), '3');
@@ -90,7 +84,7 @@ function withSchedule(times) {
   check('đổi bộ lọc không xóa điểm đang gõ', {}, async (page) => {
     await openScores(page);
     await page.fill('#sa-m3', '9');
-    await page.selectOption('#scores-filter', 'completed');
+    await page.selectOption('#scores-filter', 'done');
     await page.selectOption('#scores-filter', 'pending');
     assert.strictEqual(await page.inputValue('#sa-m3'), '9');
   });
@@ -99,40 +93,19 @@ function withSchedule(times) {
     await stubScoreCommit(page, true);
     await page.fill('#sa-m2', '11');
     await page.fill('#sb-m2', '5');
-    await page.evaluate(async () => { await submitScore('m2'); renderScores(); });
+    await page.evaluate(async () => { await saveRowScore('m2', 's'); renderScores(); });
     assert.strictEqual(await page.inputValue('#sa-m2'), '11');
     assert.strictEqual(await page.inputValue('#sb-m2'), '5');
   });
   check('tên đội thắng đủ tương phản', {}, async (page) => {
     await openScores(page);
-    await page.selectOption('#scores-filter', 'completed');
-    const color = await page.evaluate(() => getComputedStyle(document.querySelector('#scores-container .score-teams > span')).color);
+    await page.selectOption('#scores-filter', 'done');
+    const color = await page.evaluate(() => getComputedStyle(document.querySelector('#scores-container .mrow .win')).color);
     assert.ok(contrast(color, 'rgb(255, 255, 255)') >= 4.5, `${color} trên nền trắng`);
   });
   check('hạng 1–3 điểm phong độ đủ tương phản', {}, async (page) => {
     const color = await page.evaluate(() => getComputedStyle(document.querySelector('#elo-table .standings-rank')).color);
     assert.ok(contrast(color, 'rgb(255, 255, 255)') >= 4.5, `${color} trên nền trắng`);
-  });
-
-  // ---- Lịch ----
-  const sameCourt = withSchedule({
-    m2: { court_number: 1, scheduled_time: '2026-12-27T08:00' },
-    m3: { court_number: 1, scheduled_time: '2026-12-27T08:00' },
-  });
-  check('cảnh báo trùng sân hiện ngay khi mở lịch và hết khi đổi trận kia', { data: sameCourt }, async (page) => {
-    await page.evaluate(() => goPage('schedule'));
-    await page.waitForSelector('.schedule-match');
-    assert.match(await page.textContent('#conflict-m2'), /Trùng sân 1 lúc 08:00/);
-    assert.match(await page.textContent('#conflict-m3'), /Trùng sân 1 lúc 08:00/);
-    await page.selectOption('select[data-mid="m3"]', '2');
-    assert.strictEqual((await page.textContent('#conflict-m2')).trim(), '');
-  });
-  const knockout = withSchedule({ m2: { court_number: 1, scheduled_time: '2026-12-27T08:00' } });
-  knockout.matches.push({ id: 'k1', event_id: 'e1', group_id: null, round_type: 'final', team_a_id: null, team_b_id: null, status: 'scheduled', score_a: null, score_b: null, winner_id: null, court_number: 1, scheduled_time: '2026-12-27T08:00' });
-  check('trận vòng loại cũng có cảnh báo trùng sân', { data: knockout }, async (page) => {
-    await page.evaluate(() => goPage('schedule'));
-    await page.waitForSelector('.schedule-match');
-    assert.match(await page.textContent('#conflict-k1'), /Trùng sân 1/);
   });
 
   // ---- Hôm nay và đơn website ----
@@ -146,25 +119,13 @@ function withSchedule(times) {
     const todo = page.locator('.todo-list li', { hasText: 'đơn từ website chờ duyệt' });
     assert.match(await todo.textContent({ timeout: 2000 }), /3\s*đơn từ website chờ duyệt/);
     await todo.getByRole('button', { name: 'Xem' }).click();
-    await page.waitForTimeout(100);
-    assert.strictEqual(await page.locator('#web-regs-table tr').count(), 3);
-    assert.strictEqual(await page.textContent('#webRegCount'), '3');
+    await page.waitForSelector('#page-tournament.active');
+    assert.strictEqual(await page.locator('.web-card').count(), 2);
     await page.evaluate(() => rejectWebReg('w0'));
     assert.match(await page.textContent('.todo-list'), /2\s*đơn từ website chờ duyệt/);
   });
-  check('lọc đăng ký theo giải không giấu đơn website của giải khác', { data: webData }, async (page) => {
-    await page.evaluate(() => goPage('registrations'));
-    await page.selectOption('#filterTournament', 't1');
-    assert.strictEqual(await page.locator('#web-regs-table tr').count(), 3);
-    assert.match(await page.textContent('#web-regs-table'), /Giải mẫu cũ/);
-  });
   check('VĐV đăng ký gần đây xếp mới nhất trước', {}, async (page) => {
     assert.match(await page.textContent('#recent-players tr:first-child'), /Hồ Ngọc Khánh/);
-  });
-  check('đơn website hiện dạng thẻ, không tràn ngang ở 375px', { width: 375, height: 812 }, async (page) => {
-    await page.evaluate(() => goPage('registrations'));
-    assert.strictEqual(await page.getAttribute('#web-regs-table td:nth-child(2)', 'data-label'), 'SĐT');
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   });
 
   // ---- Bốc thăm ----
@@ -254,8 +215,8 @@ function withSchedule(times) {
     } };
   };
   const knockoutRounds = (page) => page.evaluate(() => window.__store.matches.filter((m) => m.round_type !== 'group').map((m) => m.round_type));
-  const openFinished = (page) => page.evaluate(() => goPage('scores')).then(() => page.waitForFunction(() => document.getElementById('scores-event').value === 'e1'));
-  const makeKnockout = async (page) => { await openFinished(page); await page.evaluate(() => generateKnockout()); };
+  const openFinished = (page) => page.evaluate(() => goPage('scores')).then(() => page.waitForSelector('#scores-container .mrow, #scores-container .empty-state'));
+  const makeKnockout = async (page) => { await openFinished(page); await page.evaluate(() => generateKnockout('e1')); };
   check('giải cũ không có trường mới: vòng loại như trước', finished({}), async (page) => {
     await makeKnockout(page);
     assert.deepStrictEqual(await knockoutRounds(page), ['quarterfinal', 'quarterfinal', 'quarterfinal', 'quarterfinal', 'semifinal', 'semifinal', 'final']);
@@ -271,7 +232,7 @@ function withSchedule(times) {
     await page.evaluate(async () => {
       Object.assign(window.__store.events[0], { knockout_generated: true, knockout_match_ids: ['k1'], final_match_id: 'k1' });
       window.__store.matches.push({ id: 'k1', event_id: 'e1', group_id: null, round_type: 'final', team_a_id: 'r0', team_b_id: 'r2', status: 'scheduled', score_a: null, score_b: null, winner_id: null });
-      await generateKnockout();
+      await generateKnockout('e1');
     });
     assert.deepStrictEqual(await knockoutRounds(page), ['final']);
     assert.match(await toastText(page), /Dữ liệu đã đổi ở máy khác/);
@@ -279,8 +240,8 @@ function withSchedule(times) {
   });
   check('vòng tròn: không có nút và không tạo được vòng loại', finished({ format: 'round_robin' }), async (page) => {
     await openFinished(page);
-    assert.strictEqual(await page.isVisible('#knockout-btn-wrap'), false);
-    await page.evaluate(() => generateKnockout());
+    assert.strictEqual(await page.isVisible('#page-scores [data-action="make-knockout"]'), false);
+    await page.evaluate(() => generateKnockout('e1'));
     assert.deepStrictEqual(await knockoutRounds(page), []);
   });
   check('máy khác đã nhập điểm: chia lại từ đầu bị từ chối, trận còn nguyên', drawData, async (page) => {
@@ -307,19 +268,9 @@ function withSchedule(times) {
     await page.evaluate(async () => { await confirmDraw(); window.__offline = true; await resetBracket('e1'); });
     assert.deepStrictEqual(await page.evaluate(() => [window.__store.matches.length, matches.length]), [6, 6]);
   });
-  check('lịch hiện tên vòng bằng tiếng Việt', finished({ advance_per_group: 1, third_place: true }), async (page) => {
-    await makeKnockout(page);
-    await page.evaluate(() => goPage('schedule'));
-    await page.waitForSelector('.schedule-match');
-    const text = await page.textContent('#schedule-container');
-    assert.match(text, /Bán kết/);
-    assert.match(text, /Tranh hạng 3/);
-    assert.doesNotMatch(text, /semifinal|third_place|Knockout/);
-  });
   const ticks = async (page) => {
-    await page.evaluate(() => goPage('standings'));
-    await page.waitForSelector('#standings-container table');
-    return page.locator('#standings-container tr.standings-winner').count();
+    await page.evaluate(() => openTournamentPage('t1', 'e1', 'standings'));
+    return page.locator('#tour-body tr.advancing').count();
   };
   const five = sampleData();
   five.registrations.push({ id: 'r4', event_id: 'e1', player_1_id: 'p0', player_2_id: 'p2', status: 'confirmed' });
@@ -335,7 +286,7 @@ function withSchedule(times) {
   const saveScore = (page, id, a, b) => page.evaluate(async ([mid, sa, sb]) => {
     document.getElementById('sa-' + mid).value = sa;
     document.getElementById('sb-' + mid).value = sb;
-    await submitScore(mid);
+    await saveRowScore(mid, 's');
   }, [id, a, b]);
   const roundIds = (page, type) => page.evaluate((t) => window.__store.matches.filter((m) => m.round_type === t).map((m) => m.id), type);
   const teamsOf = (page, where, id) => page.evaluate(([w, i]) => {
@@ -413,7 +364,7 @@ function withSchedule(times) {
     await page.evaluate(() => confirmDraw());
     await openFinished(page);
     await playAll(page);
-    await page.evaluate(() => generateKnockout());
+    await page.evaluate(() => generateKnockout('e1'));
     await playAll(page);
     assert.deepStrictEqual(await knockoutRounds(page), knockoutRoundsExpected);
     const same = await page.evaluate(() => window.__store.matches.every((s) => {
@@ -449,14 +400,56 @@ function withSchedule(times) {
     assert.match(await toastText(page), /Đã chốt và tạo 6 trận/);
     assert.deepStrictEqual(await page.evaluate(() => [window.__store.matches.length, matches.length]), [6, 6]);
   });
-  check('ô chưa có đội trong lịch ghi bằng tiếng Việt', finished({ advance_per_group: 1, third_place: true }), async (page) => {
-    await makeKnockout(page);
-    await page.evaluate(() => goPage('schedule'));
-    await page.waitForSelector('.schedule-match');
-    const text = await page.textContent('#schedule-container');
-    assert.doesNotMatch(text, /TBD/);
-    assert.match(text, /Chờ đội thắng/);
-    assert.match(text, /Chờ đội thua bán kết/);
+  // ---- Nhập điểm cho cả giải ----
+  const both = finished({ bracket_revision: 1 }).data;
+  both.events.push({ id: 'e2', tournament_id: 't1', name: 'Đơn nam', event_type: 'mens_singles', status: 'open' });
+  both.matches[0].status = 'scheduled';
+  both.matches[0].scheduled_time = '2026-12-27T10:00';
+  both.registrations.push({ id: 'x0', event_id: 'e2', player_1_id: 'p0', status: 'confirmed' }, { id: 'x1', event_id: 'e2', player_1_id: 'p1', status: 'confirmed' });
+  both.matches.push({ id: 'n1', event_id: 'e2', round_type: 'final', team_a_id: 'x0', team_b_id: 'x1', status: 'scheduled', court_number: 4, scheduled_time: '2026-12-27T08:00' });
+  const rowIds = (page) => page.$$eval('#scores-container .mrow', (els) => els.map((e) => e.dataset.id));
+  check('Nhập điểm gom mọi nội dung, xếp theo giờ', { data: both }, async (page) => {
+    await openFinished(page);
+    assert.deepStrictEqual(await rowIds(page), ['n1', 'm0']);
+    assert.match(await page.innerText('#scores-container .mrow'), /08:00 · Sân 4[\s\S]*Đơn nam/);
+    await page.selectOption('#scores-event', 'e1');
+    assert.deepStrictEqual(await rowIds(page), ['m0']);
+  });
+  check('đi từ trang giải sang Nhập điểm: chọn sẵn đúng giải; đổi giải thì về tất cả nội dung', { data: webData }, async (page) => {
+    await page.evaluate(() => goPage('scores'));
+    await page.selectOption('#scores-tournament', 't1');
+    await page.selectOption('#scores-event', 'e1');
+    await page.evaluate(() => { openTournamentPage('t2'); goPage('scores'); });
+    assert.deepStrictEqual([await page.inputValue('#scores-tournament'), await page.inputValue('#scores-event')], ['t2', '']);
+    await page.click('#scores-container [data-action="open-tournament"]');
+    assert.match(await page.innerText('#tour-name'), /Giải mẫu cũ/);
+  });
+  check('Nhập điểm: nhắc tạo vòng loại cho nội dung đã xong vòng bảng', finished({ name: 'Đôi nam' }), async (page) => {
+    await openFinished(page);
+    const hint = page.locator('#page-scores .tour-next');
+    assert.match(await hint.innerText(), /Đôi nam/);
+    await hint.getByRole('button').click();
+    await page.waitForFunction(() => window.__store.matches.some((m) => m.round_type === 'final'));
+    await page.waitForFunction(() => !document.querySelector('#page-scores .tour-next'));
+  });
+  check('Nhập điểm: lưu một trận thì đang gõ trận khác vẫn đúng, con trỏ không về đầu trang', {}, async (page) => {
+    await openScores(page);
+    await stubScoreCommit(page, false);
+    await page.fill('#sa-m2', '11');
+    await page.fill('#sb-m2', '5');
+    await page.click('.mrow[data-id="m2"] [data-action="row-score"]');
+    await page.waitForSelector('#sa-m2', { state: 'detached' });
+    assert.notStrictEqual(await page.evaluate(() => document.activeElement.tagName), 'BODY');
+    await page.focus('#sa-m3');
+    await page.keyboard.type('1');
+    await page.evaluate(() => renderScores());
+    await page.keyboard.type('1');
+    assert.strictEqual(await page.inputValue('#sa-m3'), '11');
+  });
+  check('Nhập điểm không tràn ngang ở 375px, nút đủ 44px', { width: 375, height: 812 }, async (page) => {
+    await openScores(page);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.deepStrictEqual(await page.$$eval('#scores-container button, #scores-container input', (els) => els.filter((e) => e.offsetHeight < 44 || e.offsetWidth < 44).map((e) => e.className)), []);
   });
 
   check('tệp bốc thăm không tải được: hiện thông báo', { drawCoreStatus: 401 }, async (page) => {

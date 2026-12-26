@@ -5,7 +5,7 @@
    getTeamName, getTeamElo, getTeamClubs, getConfirmedTeamsForDraw, isDoublesEvent, roundLabelVi, drawEntriesKey, bracketRevision, newDocId, savedDoc, commitDraw, reloadAfterRemoteChange,
    generateKnockout, resetBracket, submitScore, scoreSideHTML, rememberScoreDraft, _scoreDrafts,
    getEventSettings, MAX_GROUPS, suggestGroupCount, validateGroupCount, validateDraw, countDrawMatches, advancingPerGroup, newDrawSeed, planDraw, listClubConflicts, previewGroupKnockout,
-   draftList, swapDrawTeams, placeDrawTeam, checkDraft, buildDrawSave, calcGroupStandings, knockoutColumns, matchState, foldVietnamese */
+   draftList, swapDrawTeams, placeDrawTeam, checkDraft, buildDrawSave, calcGroupStandings, knockoutColumns, matchState, foldVietnamese, matchHit, eventWaitingForKnockout, knockoutHintHTML */
 
 var DRAW_METHOD_OPTIONS = [
   { value: 'seeded', name: 'Theo hạt giống', hint: 'Đội mạnh được rải đều.' },
@@ -241,16 +241,14 @@ function savedBracketHTML(ev) {
   var settings = getEventSettings(ev);
   var evMatches = matches.filter(function(m) { return m.event_id === ev.id; });
   var evGroups = groups.filter(function(g) { return g.event_id === ev.id; }).sort(function(a, b) { return a.group_order - b.group_order; });
-  var groupMatches = evMatches.filter(function(m) { return m.round_type === 'group'; });
   var knockout = evMatches.filter(function(m) { return m.round_type !== 'group'; });
   var part = !evGroups.length ? 'knockout' : settings.format === 'round_robin' ? 'groups' : BracketUI.parts[ev.id] || (knockout.length ? 'knockout' : 'groups');
-  var canMakeKnockout = settings.format !== 'round_robin' && !knockout.length && groupMatches.length > 0 && groupMatches.every(function(m) { return matchState(m) === 'done'; });
   var notes = [ev.draw_method === 'manual' ? 'Xếp tay' : '', ev.draw_seed ? 'Mã bốc thăm: ' + ev.draw_seed : '', ev.draw_adjusted ? 'Đã chỉnh tay' : ''].filter(Boolean).join(' · ');
   var view = part === 'groups' ? evGroups.map(function(g) { return groupCardHTML(g, evMatches, advancingPerGroup(settings, evGroups.length)); }).join('') : knockoutHTML(knockout);
   var query = BracketUI.queries[ev.id] || '';
   var html = '<section class="card tour-block"><div class="tour-block-head"><div><h2>Sơ đồ đã chốt</h2><p class="tour-meta">' + esc(notes ? notes + '. ' : '') + 'Chạm trận "Sẵn sàng" để nhập điểm.</p></div>' +
     '<button type="button" class="btn btn-outline tour-danger" data-action="reset-draw">Chia lại từ đầu</button></div>' +
-    (canMakeKnockout ? '<div class="hint-box tour-next"><span>Vòng bảng đã xong.</span><button type="button" class="btn btn-primary" data-action="make-knockout">Tạo vòng loại trực tiếp</button></div>' : '') +
+    (eventWaitingForKnockout([ev.id]) ? knockoutHintHTML(ev, 'Vòng bảng đã xong.') : '') +
     '<div class="bracket-tools">' + (evGroups.length && settings.format !== 'round_robin' ? '<div class="tour-events" role="group" aria-label="Phần của sơ đồ">' + [['groups', 'Vòng bảng'], ['knockout', 'Vòng loại trực tiếp']].map(function(p) {
       return '<button type="button" class="tour-chip" data-action="part" data-part="' + p[0] + '" aria-pressed="' + (p[0] === part) + '">' + p[1] + '</button>';
     }).join('') + '</div>' : '') +
@@ -258,17 +256,26 @@ function savedBracketHTML(ev) {
   return html + '<div id="bracket-view">' + view + '</div>';
 }
 
-function groupCardHTML(group, evMatches, advancing) {
-  var list = evMatches.filter(function(m) { return m.group_id === group.id; })
-    .sort(function(a, b) { return (a.match_number || 0) - (b.match_number || 0); });
+function groupMatches(group, evMatches) {
+  return evMatches.filter(function(m) { return m.group_id === group.id; }).sort(function(a, b) { return (a.match_number || 0) - (b.match_number || 0); });
+}
+
+function groupTableHTML(group, evMatches, advancing, showElo) {
+  var list = groupMatches(group, evMatches);
   var ids = Array.isArray(group.team_ids) && group.team_ids.length ? group.team_ids : list.reduce(function(all, m) { return all.concat(m.team_a_id, m.team_b_id); }, []);
   ids = ids.filter(function(id, i) { return id && ids.indexOf(id) === i; });
   var started = list.some(function(m) { return matchState(m) === 'done'; });
-  return '<section class="card group-card"><h3>' + esc(group.name) + '</h3><table class="group-table"><thead><tr><th>Hạng</th><th>Đội</th><th><abbr title="Thắng – Thua">T–B</abbr></th><th>Hiệu số</th></tr></thead><tbody>' +
+  return '<table class="group-table"><thead><tr><th>Hạng</th><th>Đội</th><th><abbr title="Thắng – Thua">T–B</abbr></th><th>Hiệu số</th>' + (showElo ? '<th>Phong độ TB</th>' : '') + '</tr></thead><tbody>' +
     calcGroupStandings(ids.map(function(id) { return { id: id }; }), list).map(function(s, i) {
       var goes = started && i < advancing, diff = s.ptsFor - s.ptsAgainst;
-      return '<tr' + (goes ? ' class="advancing"' : '') + '><td>' + (i + 1) + '</td><td>' + esc(getTeamName(s.regId)) + (goes ? ' <span class="badge badge-green">Đi tiếp</span>' : '') + '</td><td>' + s.wins + '–' + s.losses + '</td><td>' + (diff > 0 ? '+' : '') + diff + '</td></tr>';
-    }).join('') + '</tbody></table><div class="match-grid">' + list.map(function(m) { return matchCardHTML(m, isSearchHit(m)); }).join('') + '</div></section>';
+      return '<tr data-id="' + esc(s.regId) + '"' + (goes ? ' class="advancing"' : '') + '><td>' + (i + 1) + '</td><td>' + esc(getTeamName(s.regId)) + (goes ? ' <span class="badge badge-green">Đi tiếp</span>' : '') + '</td><td>' + s.wins + '–' + s.losses + '</td><td>' + (diff > 0 ? '+' : '') + diff + '</td>' +
+        (showElo ? '<td>' + getTeamElo(s.regId) + '</td>' : '') + '</tr>';
+    }).join('') + '</tbody></table>';
+}
+
+function groupCardHTML(group, evMatches, advancing) {
+  return '<section class="card group-card"><h3>' + esc(group.name) + '</h3>' + groupTableHTML(group, evMatches, advancing) +
+    '<div class="match-grid">' + groupMatches(group, evMatches).map(function(m) { return matchCardHTML(m, isSearchHit(m)); }).join('') + '</div></section>';
 }
 
 // Every round gets as many cells as a full tree would have, so byes leave a gap and the lines still meet.
@@ -283,10 +290,7 @@ function knockoutHTML(list) {
   }).join('') + '</div></div>' + (tree.thirdPlace ? '<div class="bk-third"><h3>' + esc(roundLabelVi('third_place')) + '</h3>' + matchCardHTML(tree.thirdPlace, isSearchHit(tree.thirdPlace)) + '</div>' : '') + '</div>';
 }
 
-function isSearchHit(match) {
-  var query = foldVietnamese(BracketUI.queries[match.event_id]);
-  return !!query && [match.team_a_id, match.team_b_id].some(function(id) { return id && foldVietnamese(getTeamName(id)).indexOf(query) >= 0; });
-}
+function isSearchHit(match) { return matchHit(match, BracketUI.queries[match.event_id]); }
 
 function searchBracket(text) {
   BracketUI.queries[TourUI.state.eventId] = text;
@@ -332,7 +336,7 @@ Object.assign(TourUI.actions, {
   },
   'confirm-draw': confirmDraw,
   'part': function(d) { BracketUI.parts[TourUI.state.eventId] = d.part; refreshTournamentPage(); },
-  'make-knockout': function() { delete BracketUI.parts[TourUI.state.eventId]; generateKnockout(TourUI.state.eventId); },
+  'make-knockout': function(d) { delete BracketUI.parts[d.id]; generateKnockout(d.id); },
   'reset-draw': function() { resetBracket(TourUI.state.eventId); },
   'score': function(d) { openScoreModal(d.id); },
   'score-save': saveScoreModal

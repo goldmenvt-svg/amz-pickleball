@@ -897,3 +897,152 @@ function buildTournamentSave(form, ids, nowIso) {
     })
   };
 }
+
+function matchSections(matches, groups) {
+  var remaining = (matches || []).slice();
+  var sections = [];
+  var orderedGroups = (groups || []).slice().sort(function(a, b) {
+    return (Number(a.group_order) || 0) - (Number(b.group_order) || 0) ||
+      String(a.id).localeCompare(String(b.id));
+  });
+  var rounds = KNOCKOUT_ROUND_ORDER.slice();
+  rounds.splice(rounds.indexOf(knockoutRoundType(2)), 0, 'third_place');
+
+  function addSection(key, name, roundType, accepts) {
+    var selected = [];
+    var rest = [];
+    remaining.forEach(function(match) {
+      if (accepts(match)) selected.push(match);
+      else rest.push(match);
+    });
+    remaining = rest;
+    if (!selected.length) return;
+
+    selected.sort(function(a, b) {
+      return (Number(a.match_number) || 0) - (Number(b.match_number) || 0) ||
+        (Number(a.bracket_pos) || 0) - (Number(b.bracket_pos) || 0) ||
+        String(a.id).localeCompare(String(b.id));
+    });
+    sections.push({
+      key: key,
+      name: name,
+      roundType: roundType,
+      matches: selected
+    });
+  }
+
+  orderedGroups.forEach(function(group) {
+    addSection(group.id, group.name, 'group', function(match) {
+      return match.round_type === 'group' && match.group_id === group.id;
+    });
+  });
+  rounds.forEach(function(roundType) {
+    addSection(roundType, '', roundType, function(match) {
+      return match.round_type === roundType;
+    });
+  });
+  addSection('other', 'Trận khác', 'group', function() {
+    return true;
+  });
+  return sections;
+}
+
+function filterMatches(matches, mode) {
+  return (matches || []).filter(function(match) {
+    if (mode === 'done') return matchState(match) === 'done';
+    if (mode === 'pending') return matchState(match) !== 'done';
+    return true;
+  });
+}
+
+function sortByTime(matches) {
+  return (matches || []).slice().sort(function(a, b) {
+    var timeA = a.scheduled_time || '';
+    var timeB = b.scheduled_time || '';
+    var noCourtA = a.court_number == null || a.court_number === '';
+    var noCourtB = b.court_number == null || b.court_number === '';
+
+    if (!timeA && timeB) return 1;
+    if (timeA && !timeB) return -1;
+    if (timeA !== timeB) return timeA < timeB ? -1 : 1;
+    if (noCourtA !== noCourtB) return noCourtA ? 1 : -1;
+    if (!noCourtA && Number(a.court_number) !== Number(b.court_number)) {
+      return Number(a.court_number) - Number(b.court_number);
+    }
+    return String(a.id).localeCompare(String(b.id));
+  });
+}
+
+function timeInputMode(match, tournament) {
+  var time = (match && match.scheduled_time) || '';
+  var start = (tournament && tournament.start_date) || '';
+  var end = (tournament && tournament.end_date) || '';
+
+  if (/^\d{4}-\d{2}-\d{2}$/.test(start) &&
+      (!end || end === start) &&
+      (!time || time.slice(0, 11) === start + 'T')) {
+    return {
+      type: 'time',
+      date: start,
+      value: time ? time.slice(11, 16) : ''
+    };
+  }
+  return {
+    type: 'datetime-local',
+    date: '',
+    value: time.slice(0, 16)
+  };
+}
+
+function scheduledTime(mode, value) {
+  if (value == null || value === '') return null;
+  return mode.type === 'time' ? mode.date + 'T' + value : value;
+}
+
+function eventPodium(settings, matches, groups) {
+  var list = matches || [];
+  var teamIds = [];
+  var finalMatch;
+  var thirdPlace;
+  var podium;
+
+  if (settings && settings.format === 'round_robin') {
+    if (!list.length || list.some(function(match) {
+      return matchState(match) !== 'done';
+    })) return [];
+
+    list.forEach(function(match) {
+      [match.team_a_id, match.team_b_id].forEach(function(id) {
+        if (id != null && id !== '' && teamIds.indexOf(id) < 0) {
+          teamIds.push(id);
+        }
+      });
+    });
+    return calcGroupStandings(teamIds.map(function(id) {
+      return { id: id };
+    }), list).slice(0, 3).map(function(row, index) {
+      return { rank: index + 1, teamId: row.regId };
+    });
+  }
+
+  finalMatch = list.filter(function(match) {
+    return match.round_type === 'final';
+  })[0];
+  if (!finalMatch || matchState(finalMatch) !== 'done') return [];
+
+  podium = [
+    { rank: 1, teamId: finalMatch.winner_id },
+    {
+      rank: 2,
+      teamId: finalMatch.winner_id === finalMatch.team_a_id
+        ? finalMatch.team_b_id : finalMatch.team_a_id
+    }
+  ];
+  thirdPlace = list.filter(function(match) {
+    return match.round_type === 'third_place' && matchState(match) === 'done';
+  })[0];
+  if (thirdPlace) {
+    podium.push({ rank: 3, teamId: thirdPlace.winner_id });
+  }
+  return podium;
+}

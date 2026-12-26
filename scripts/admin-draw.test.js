@@ -649,5 +649,273 @@ check('bản chốt ghi số đội đi tiếp khi chia bảng', () => {
   assert.strictEqual('advance_per_group' in save({}), false);
 });
 
+check('matchSections orders groups, knockout rounds and third place', function() {
+  var groups = [
+    { id: 'gb', name: 'Bảng B', group_order: 2 },
+    { id: 'empty', name: 'Empty', group_order: 3 },
+    { id: 'ga', name: 'Bảng A', group_order: 1 }
+  ];
+  var matches = [
+    { id: 'f', round_type: 'final' },
+    { id: 'b', round_type: 'group', group_id: 'gb' },
+    { id: 'third', round_type: 'third_place' },
+    { id: 's', round_type: 'semifinal' },
+    { id: 'a', round_type: 'group', group_id: 'ga' },
+    { id: 'q', round_type: 'quarterfinal' },
+    { id: 'r16', round_type: 'round_of_16' },
+    { id: 'r32', round_type: 'round_of_32' },
+    { id: 'r64', round_type: 'round_of_64' }
+  ];
+  var result = h.matchSections(matches, groups);
+  deq(result.map(function(section) {
+    return [section.key, section.name, section.roundType,
+      section.matches.map(function(match) { return match.id; })];
+  }), [
+    ['ga', 'Bảng A', 'group', ['a']],
+    ['gb', 'Bảng B', 'group', ['b']],
+    ['round_of_64', '', 'round_of_64', ['r64']],
+    ['round_of_32', '', 'round_of_32', ['r32']],
+    ['round_of_16', '', 'round_of_16', ['r16']],
+    ['quarterfinal', '', 'quarterfinal', ['q']],
+    ['semifinal', '', 'semifinal', ['s']],
+    ['third_place', '', 'third_place', ['third']],
+    ['final', '', 'final', ['f']]
+  ]);
+  deq(h.matchSections([], groups), []);
+});
+
+check('matchSections sorts by match number, bracket position, then id', function() {
+  var matches = [
+    { id: 'late', round_type: 'group', group_id: 'g', match_number: 2 },
+    { id: 'pos', round_type: 'group', group_id: 'g', match_number: 1, bracket_pos: 1 },
+    { id: 'b', round_type: 'group', group_id: 'g', match_number: 1 },
+    { id: 'a', round_type: 'group', group_id: 'g', match_number: 1, bracket_pos: 0 }
+  ];
+  var result = h.matchSections(matches, [{ id: 'g', name: 'G', group_order: 1 }]);
+  deq(result[0].matches.map(function(match) { return match.id; }),
+    ['a', 'b', 'pos', 'late']);
+});
+
+check('matchSections keeps unmatched matches last and preserves every occurrence', function() {
+  var duplicate = { id: 'duplicate', round_type: 'unknown', match_number: 2 };
+  var matches = [
+    duplicate,
+    { id: 'orphan', round_type: 'group', group_id: 'missing', match_number: 1 },
+    { id: 'final', round_type: 'final', group_id: 'g' },
+    duplicate,
+    { id: 'legacy', group_id: 'g', match_number: 3 }
+  ];
+  var groups = [
+    { id: 'g', name: 'G', group_order: 1 },
+    { id: 'g', name: 'Duplicate group', group_order: 2 }
+  ];
+  var result = h.matchSections(matches, groups);
+  deq(result.map(function(section) { return section.key; }), ['final', 'other']);
+  deq(result[1], {
+    key: 'other',
+    name: 'Trận khác',
+    roundType: 'group',
+    matches: [matches[1], duplicate, duplicate, matches[4]]
+  });
+  var flattened = [];
+  result.forEach(function(section) {
+    flattened = flattened.concat(section.matches);
+  });
+  assert.strictEqual(flattened.length, matches.length);
+  matches.forEach(function(match) {
+    assert.strictEqual(flattened.filter(function(item) {
+      return item === match;
+    }).length, matches.filter(function(item) {
+      return item === match;
+    }).length);
+  });
+  deq(h.matchSections([{ id: 'third', round_type: 'third_place' }], [])
+    .map(function(section) { return section.key; }), ['third_place']);
+});
+
+check('filterMatches uses matchState for done and pending and returns a new array', function() {
+  var matches = [
+    { id: 'waiting', status: 'scheduled', team_a_id: 'a' },
+    { id: 'ready', status: 'scheduled', team_a_id: 'a', team_b_id: 'b' },
+    { id: 'done', status: 'completed' },
+    { id: 'cancelled', status: 'cancelled' }
+  ];
+  deq(h.filterMatches(matches, 'pending'), [matches[0], matches[1], matches[3]]);
+  deq(h.filterMatches(matches, 'done'), [matches[2]]);
+  deq(h.filterMatches(matches, 'all'), matches);
+  assert.notStrictEqual(h.filterMatches(matches, 'all'), matches);
+  deq(h.filterMatches([], 'pending'), []);
+});
+
+check('sortByTime orders time, numeric court, then id with missing values last', function() {
+  var matches = [
+    { id: 'missing-b' },
+    { id: 'court10', scheduled_time: '2027-01-15T09:00', court_number: 10 },
+    { id: 'no-court', scheduled_time: '2027-01-15T09:00', court_number: null },
+    { id: 'b', scheduled_time: '2027-01-15T09:00', court_number: '2' },
+    { id: 'earliest', scheduled_time: '2027-01-14T23:00', court_number: 9 },
+    { id: 'a', scheduled_time: '2027-01-15T09:00', court_number: 2 },
+    { id: 'missing-a', scheduled_time: '', court_number: null },
+    { id: 'unscheduled-court', scheduled_time: null, court_number: 1 },
+    { id: 'later', scheduled_time: '2027-01-15T10:00', court_number: 1 }
+  ];
+  deq(h.sortByTime(matches).map(function(match) { return match.id; }), [
+    'earliest', 'a', 'b', 'court10', 'no-court', 'later',
+    'unscheduled-court', 'missing-a', 'missing-b'
+  ]);
+  assert.notStrictEqual(h.sortByTime(matches), matches);
+  deq(h.sortByTime([]), []);
+});
+
+check('timeInputMode uses time for an empty or same-date single-day schedule', function() {
+  var tournament = { start_date: '2027-01-15', end_date: '' };
+  deq(h.timeInputMode({}, tournament),
+    { type: 'time', date: '2027-01-15', value: '' });
+  deq(h.timeInputMode({ scheduled_time: null }, tournament),
+    { type: 'time', date: '2027-01-15', value: '' });
+  deq(h.timeInputMode({ scheduled_time: '2027-01-15T08:35:59' }, tournament),
+    { type: 'time', date: '2027-01-15', value: '08:35' });
+  deq(h.timeInputMode({ scheduled_time: '2027-01-15T08:35' },
+    { start_date: '2027-01-15', end_date: '2027-01-15' }),
+    { type: 'time', date: '2027-01-15', value: '08:35' });
+});
+
+check('timeInputMode falls back for multiple days, another date or missing dates', function() {
+  var match = { scheduled_time: '2027-01-16T08:35:59' };
+  deq(h.timeInputMode(match, { start_date: '2027-01-15' }),
+    { type: 'datetime-local', date: '', value: '2027-01-16T08:35' });
+  deq(h.timeInputMode(match,
+    { start_date: '2027-01-16', end_date: '2027-01-17' }),
+    { type: 'datetime-local', date: '', value: '2027-01-16T08:35' });
+  ['', '2027-1-15', '2027-01-15-extra'].forEach(function(start) {
+    deq(h.timeInputMode({}, { start_date: start }),
+      { type: 'datetime-local', date: '', value: '' });
+  });
+  deq(h.timeInputMode(match, {}),
+    { type: 'datetime-local', date: '', value: '2027-01-16T08:35' });
+});
+
+check('scheduledTime clears empty values and combines only time mode', function() {
+  var mode = { type: 'time', date: '2027-01-15' };
+  assert.strictEqual(h.scheduledTime(mode, ''), null);
+  assert.strictEqual(h.scheduledTime(mode, '08:35'), '2027-01-15T08:35');
+  assert.strictEqual(h.scheduledTime({ type: 'datetime-local', date: '' }, ''), null);
+  assert.strictEqual(h.scheduledTime({ type: 'datetime-local', date: '' },
+    '2027-01-16T09:45'), '2027-01-16T09:45');
+});
+
+check('round-robin podium waits for every match and ranks teams from matches', function() {
+  var settings = { format: 'round_robin' };
+  var matches = [
+    { team_a_id: 'a', team_b_id: 'b', score_a: 11, score_b: 5,
+      winner_id: 'a', status: 'completed' },
+    { team_a_id: 'a', team_b_id: 'c', score_a: 11, score_b: 4,
+      winner_id: 'a', status: 'completed' },
+    { team_a_id: 'b', team_b_id: 'c', score_a: 11, score_b: 3,
+      winner_id: 'b', status: 'completed' }
+  ];
+  var groups = [{ id: 'g', team_ids: ['unplayed', 'c', 'b', 'a'] }];
+  deq(h.eventPodium(settings, [], groups), []);
+  deq(h.eventPodium(settings, matches.concat({ status: 'scheduled' }), groups), []);
+  deq(h.eventPodium(settings, matches, groups), [
+    { rank: 1, teamId: 'a' },
+    { rank: 2, teamId: 'b' },
+    { rank: 3, teamId: 'c' }
+  ]);
+  deq(h.eventPodium(settings, matches.slice(0, 1), []), [
+    { rank: 1, teamId: 'a' },
+    { rank: 2, teamId: 'b' }
+  ]);
+});
+
+check('round-robin podium reuses standings tie-breaks and returns at most three', function() {
+  var matches = [
+    { team_a_id: 'a', team_b_id: 'b', score_a: 11, score_b: 9,
+      winner_id: 'a', status: 'completed' },
+    { team_a_id: 'b', team_b_id: 'c', score_a: 11, score_b: 2,
+      winner_id: 'b', status: 'completed' },
+    { team_a_id: 'c', team_b_id: 'a', score_a: 11, score_b: 8,
+      winner_id: 'c', status: 'completed' },
+    { team_a_id: 'a', team_b_id: 'd', score_a: 11, score_b: 0,
+      winner_id: 'a', status: 'completed' }
+  ];
+  deq(h.eventPodium({ format: 'round_robin' }, matches, []), [
+    { rank: 1, teamId: 'a' },
+    { rank: 2, teamId: 'b' },
+    { rank: 3, teamId: 'c' }
+  ]);
+});
+
+check('knockout podium requires a completed final and ignores bracket positions', function() {
+  var finalMatch = {
+    round_type: 'final', team_a_id: 'a', team_b_id: 'b',
+    winner_id: 'b', status: 'completed', bracket_pos: 99
+  };
+  var third = {
+    round_type: 'third_place', team_a_id: 'c', team_b_id: 'd',
+    winner_id: 'd', status: 'completed', bracket_pos: 1
+  };
+  ['knockout', 'groups_knockout'].forEach(function(format) {
+    var settings = { format: format };
+    deq(h.eventPodium(settings, [], []), []);
+    deq(h.eventPodium(settings, [third], []), []);
+    deq(h.eventPodium(settings, [
+      { round_type: 'final', status: 'scheduled' }, third
+    ], []), []);
+    deq(h.eventPodium(settings, [third, finalMatch], []), [
+      { rank: 1, teamId: 'b' },
+      { rank: 2, teamId: 'a' },
+      { rank: 3, teamId: 'd' }
+    ]);
+    deq(h.eventPodium(settings, [finalMatch,
+      { round_type: 'third_place', status: 'scheduled' }
+    ], []), [{ rank: 1, teamId: 'b' }, { rank: 2, teamId: 'a' }]);
+  });
+  deq(h.eventPodium({ format: 'knockout' }, [{
+    round_type: 'final', team_a_id: 'a', team_b_id: 'b',
+    winner_id: 'a', status: 'completed'
+  }], []), [{ rank: 1, teamId: 'a' }, { rank: 2, teamId: 'b' }]);
+});
+
+check('all six helpers preserve frozen inputs', function() {
+  function freeze(value) {
+    if (value && typeof value === 'object' && !Object.isFrozen(value)) {
+      Object.keys(value).forEach(function(key) { freeze(value[key]); });
+      Object.freeze(value);
+    }
+    return value;
+  }
+
+  var matches = freeze([
+    {
+      id: 'f', round_type: 'final', status: 'completed',
+      team_a_id: 'a', team_b_id: 'b', winner_id: 'a',
+      score_a: 11, score_b: 5, scheduled_time: '2027-01-15T09:00',
+      court_number: 2
+    },
+    {
+      id: 'g', round_type: 'group', group_id: 'g1', status: 'completed',
+      team_a_id: 'a', team_b_id: 'c', winner_id: 'a',
+      score_a: 11, score_b: 6, match_number: 1
+    }
+  ]);
+  var groups = freeze([{ id: 'g1', name: 'G', group_order: 1 }]);
+  var tournament = freeze({ start_date: '2027-01-15', end_date: '' });
+  var mode = freeze({ type: 'time', date: '2027-01-15' });
+  var settings = freeze({ format: 'knockout' });
+  var rrSettings = freeze({ format: 'round_robin' });
+  var before = plain([matches, groups, tournament, mode, settings, rrSettings]);
+
+  h.matchSections(matches, groups);
+  h.filterMatches(matches, 'pending');
+  h.sortByTime(matches);
+  h.timeInputMode(matches[0], tournament);
+  h.scheduledTime(mode, '10:00');
+  h.eventPodium(settings, matches, groups);
+  h.eventPodium(rrSettings, matches, groups);
+
+  deq([matches, groups, tournament, mode, settings, rrSettings], before);
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed`);
 if (failCount > 0) process.exit(1);
