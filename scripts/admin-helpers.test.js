@@ -4,9 +4,7 @@
 // Usage: node scripts/admin-helpers.test.js
 
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
+const { loadAdminHelpers } = require('./helpers/load-admin-helpers');
 
 let passCount = 0;
 let failCount = 0;
@@ -22,21 +20,7 @@ function check(label, fn) {
   }
 }
 
-function loadHelpers() {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'admin.html'), 'utf8');
-  const phoneLine = src.match(/^var PHONE_RE = .*$/m);
-  const start = src.indexOf('// === ADMIN PURE HELPERS START ===');
-  const end = src.indexOf('// === ADMIN PURE HELPERS END ===');
-  if (!phoneLine || start === -1 || end === -1 || end < start) {
-    throw new Error('Could not locate the pure helper block in admin.html');
-  }
-  const sandbox = {};
-  vm.createContext(sandbox);
-  vm.runInContext(phoneLine[0] + '\n' + src.slice(start, end), sandbox);
-  return sandbox;
-}
-
-const h = loadHelpers();
+const h = loadAdminHelpers();
 const plain = (v) => JSON.parse(JSON.stringify(v));
 // Values created inside the vm context have a different Array prototype: compare by value.
 const deq = (a, b, msg) => assert.deepStrictEqual(plain(a), plain(b), msg);

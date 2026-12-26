@@ -8,6 +8,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 
 const ADMIN_HTML = path.join(__dirname, '..', '..', 'admin.html');
+const DRAW_CORE = path.join(__dirname, '..', '..', 'js', 'admin-draw-core.js');
 
 function sampleData() {
   const names = ['Nguyễn Văn An', 'Trần Thị Bình', 'Lê Hoàng Cường', 'Phạm Minh Đức', 'Võ Thị Ánh Ngọc', 'Đặng Quốc Hưng', 'Bùi Thanh Hà', 'Hồ Ngọc Khánh'];
@@ -46,58 +47,104 @@ function sampleData() {
   };
 }
 
+// Behaves like Firestore where the admin code depends on it: writes change the store, a batch or
+// transaction applies all its writes or none, and a transaction may not read after its first write.
+// Tests edit window.__store to act as another device and set window.__offline to cut the network.
+// window.__beforeCommit runs once just before the next batch or transaction; window.__loseReply makes the
+// next transaction commit, lose the answer and run again, as the real SDK does.
 function firebaseStub(store) {
   window.__writes = [];
+  window.__store = store;
+  window.__offline = false;
   let nextId = 0;
-  const record = (op, col, id, data) => window.__writes.push({ op, col, id, data });
-  const docRef = (col, id) => ({
-    id,
-    get: async () => {
-      const row = (store[col] || []).find((x) => x.id === id);
-      return { exists: !!row, id, data: () => row && Object.assign({}, row) };
-    },
-    set: async (data) => record('set', col, id, data),
-    update: async (data) => record('update', col, id, data),
-    delete: async () => record('delete', col, id),
-  });
-  const collection = (col) => ({
-    limit() { return this; },
-    doc: (id) => docRef(col, id || 'new' + nextId++),
-    add: async (data) => { const id = 'new' + nextId++; record('add', col, id, data); return { id }; },
-    get: async () => ({
-      docs: (store[col] || []).map((row) => ({ id: row.id, data: () => { const copy = Object.assign({}, row); delete copy.id; return copy; } })),
-    }),
-  });
-  const batch = () => {
-    const queued = [];
-    return {
-      set: (ref, data) => queued.push(() => ref.set(data)),
-      update: (ref, data) => queued.push(() => ref.update(data)),
-      delete: (ref) => queued.push(() => ref.delete()),
-      commit: async () => { for (const run of queued) await run(); },
-    };
+  const online = () => { if (window.__offline) throw new Error('mất mạng (giả lập)'); };
+  const rows = (col) => (store[col] = store[col] || []);
+  const find = (ref) => rows(ref.col).find((x) => x.id === ref.id);
+  const withoutId = (row) => { const copy = Object.assign({}, row); delete copy.id; return copy; };
+  const snapshot = (ref) => { const row = find(ref); return { exists: !!row, id: ref.id, data: () => (row ? withoutId(row) : undefined) }; };
+  const apply = ({ op, ref, data }) => {
+    window.__writes.push({ op, col: ref.col, id: ref.id, data });
+    const row = find(ref);
+    if (op === 'update') Object.assign(row, data);
+    else {
+      if (row) rows(ref.col).splice(rows(ref.col).indexOf(row), 1);
+      if (op !== 'delete') rows(ref.col).push(Object.assign({}, data, { id: ref.id }));
+    }
   };
-  const auth = { currentUser: { uid: 'demo' }, onAuthStateChanged: (cb) => setTimeout(() => cb(auth.currentUser), 0), signOut: async () => {} };
-  const firestore = () => ({ collection, batch });
+  const commit = (ops) => {
+    online();
+    if (ops.length > 500) throw new Error('quá 500 lần ghi');
+    ops.forEach(({ op, ref }) => { if (op === 'update' && !find(ref)) throw new Error('No document to update: ' + ref.col + '/' + ref.id); });
+    ops.forEach(apply);
+  };
+  const docRef = (col, id) => {
+    const ref = {
+      col, id,
+      collection: (sub) => collection(col + '/' + id + '/' + sub),
+      get: async () => { online(); return snapshot(ref); },
+      set: async (data) => commit([{ op: 'set', ref, data }]),
+      update: async (data) => commit([{ op: 'update', ref, data }]),
+      delete: async () => commit([{ op: 'delete', ref }]),
+    };
+    return ref;
+  };
+  const query = (col, matches) => ({
+    limit() { return this; },
+    where: (field, op, value) => {
+      if (op !== '==') throw new Error('where chỉ hỗ trợ ==');
+      return query(col, (row) => matches(row) && row[field] === value);
+    },
+    get: async () => { online(); return { docs: rows(col).filter(matches).map((row) => ({ id: row.id, ref: docRef(col, row.id), data: () => withoutId(row) })) }; },
+  });
+  const collection = (col) => Object.assign(query(col, () => true), {
+    doc: (id) => docRef(col, id || 'new' + nextId++),
+    add: async (data) => { const ref = docRef(col, 'new' + nextId++); commit([{ op: 'add', ref, data }]); return ref; },
+  });
+  const writer = (ops) => ({
+    set: (ref, data) => { ops.push({ op: 'set', ref, data }); },
+    update: (ref, data) => { ops.push({ op: 'update', ref, data }); },
+    delete: (ref) => { ops.push({ op: 'delete', ref }); },
+  });
+  const interleave = () => { const other = window.__beforeCommit; window.__beforeCommit = null; if (other) other(); };
+  const batch = () => { const ops = []; return Object.assign(writer(ops), { commit: async () => { interleave(); commit(ops); } }); };
+  const runTransaction = async (fn) => {
+    online();
+    interleave();
+    const ops = [];
+    const result = await fn(Object.assign(writer(ops), {
+      get: async (ref) => {
+        if (ops.length) throw new Error('Firestore transactions require all reads to be executed before all writes.');
+        online();
+        return snapshot(ref);
+      },
+    }));
+    commit(ops);
+    if (window.__loseReply) { window.__loseReply = false; return runTransaction(fn); }
+    return result;
+  };
+  const auth = { currentUser: { uid: 'demo', email: 'demo@amz.test' }, onAuthStateChanged: (cb) => setTimeout(() => cb(auth.currentUser), 0), signOut: async () => {} };
+  const firestore = () => ({ collection, batch, runTransaction });
   firestore.FieldValue = { serverTimestamp: () => 'server-time', delete: () => 'deleted' };
   window.firebase = { initializeApp() {}, auth: () => auth, firestore };
 }
 
 let browserPromise;
 
-async function openAdmin({ width, height, data }) {
+async function openAdmin({ width, height, data, drawCoreStatus = 200 }) {
   browserPromise = browserPromise || chromium.launch();
   const context = await (await browserPromise).newContext({ viewport: { width, height } });
   const page = await context.newPage();
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(6000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('dialog', (d) => d.accept());
+  page.dialogs = [];
+  page.on('dialog', (d) => { page.dialogs.push(d.message()); d.accept(); });
   const store = Object.assign(sampleData(), data);
   const stub = `(${firebaseStub})(${JSON.stringify(store)});`;
   await page.route('**/*', (route) => {
     const url = route.request().url();
     if (url === 'http://amz.test/admin.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(ADMIN_HTML, 'utf8') });
+    if (url === 'http://amz.test/js/admin-draw-core.js') return route.fulfill({ status: drawCoreStatus, contentType: 'text/javascript; charset=utf-8', body: drawCoreStatus === 200 ? fs.readFileSync(DRAW_CORE, 'utf8') : '' });
     if (url.includes('firebase-app-compat')) return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: stub });
     if (url.includes('firebasejs')) return route.fulfill({ contentType: 'text/javascript', body: '' });
     if (url.startsWith('http://amz.test/data/videos.json')) return route.fulfill({ contentType: 'application/json', body: '{"videos":[]}' });

@@ -1,12 +1,10 @@
 #!/usr/bin/env node
-// Offline tests for the tournament draw helpers in admin.html's pure helper block:
+// Offline tests for the tournament draw helpers in js/admin-draw-core.js (and pairing in admin.html):
 // seeded RNG, group draw, round-robin, knockout planning, standings and pairing.
 // Usage: node scripts/admin-draw.test.js
 
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
+const { loadAdminHelpers } = require('./helpers/load-admin-helpers');
 
 let passCount = 0;
 let failCount = 0;
@@ -15,18 +13,7 @@ function check(label, fn) {
   catch (err) { failCount++; console.log(`FAIL: ${label} — ${err.message}`); }
 }
 
-function loadHelpers() {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'admin.html'), 'utf8');
-  const phoneLine = src.match(/^var PHONE_RE = .*$/m);
-  const start = src.indexOf('// === ADMIN PURE HELPERS START ===');
-  const end = src.indexOf('// === ADMIN PURE HELPERS END ===');
-  if (!phoneLine || start === -1 || end === -1 || end < start) throw new Error('helper block not found');
-  const sandbox = {};
-  vm.createContext(sandbox);
-  vm.runInContext(phoneLine[0] + '\n' + src.slice(start, end), sandbox);
-  return sandbox;
-}
-const h = loadHelpers();
+const h = loadAdminHelpers();
 const plain = (v) => JSON.parse(JSON.stringify(v));
 // Values created inside the vm context have a different Array prototype: compare by value.
 const deq = (a, b, msg) => assert.deepStrictEqual(plain(a), plain(b), msg);
@@ -289,6 +276,299 @@ check('calculatePairAdjustedScore keeps ADR-0007 gender adjustment', () => {
   assert.strictEqual(s.gender_adjustment, 0.3);
   assert.strictEqual(s.pair_adjusted_score, 6.6);
   assert.strictEqual(h.calculatePairAdjustedScore({ id: 'a', gender: 'female', amz_rating: 3 }, { id: 'b', gender: 'female', amz_rating: 3 }).pair_adjusted_score, 5.7);
+});
+
+// ---- Formats, limits and match counts ----
+check('nội dung cũ không ghi thể thức dùng mặc định', () => {
+  const legacy = { format: 'groups_knockout', thirdPlace: false, advancePerGroup: 2, drawMethod: 'seeded' };
+  deq(h.getEventSettings({}), legacy);
+  deq(h.getEventSettings(undefined), legacy);
+  deq(h.getEventSettings({ format: 'lạ', advance_per_group: 9, draw_method: 'x', third_place: 'có' }), legacy);
+  deq(h.getEventSettings({ format: 'knockout', advance_per_group: 1, draw_method: 'random', third_place: true }),
+    { format: 'knockout', thirdPlace: true, advancePerGroup: 1, drawMethod: 'random' });
+});
+check('giới hạn số đội từng thể thức', () => {
+  const ok = (format, teamCount, groupCount = 1) => h.validateDraw({ format, teamCount, groupCount, advancePerGroup: 2 }).ok;
+  deq([1, 2, 12, 13].map((n) => ok('round_robin', n)), [false, true, true, false]);
+  deq([3, 4].map((n) => ok('groups_knockout', n)), [false, true]);
+  deq([1, 2, 64, 65].map((n) => ok('knockout', n)), [false, true, true, false]);
+  assert.strictEqual(ok('groups_knockout', 40, 9), false);
+  assert.strictEqual(ok('groups_knockout', 7, 4), false);
+  assert.strictEqual(ok('groups_knockout', 40, 1), false, '780 trận không lưu được một lần');
+});
+check('đếm trận', () => {
+  const c = (o) => h.countDrawMatches(Object.assign({ advancePerGroup: 2, thirdPlace: false, groupCount: 1 }, o));
+  deq(c({ format: 'round_robin', teamCount: 12, thirdPlace: true }), { group: 66, knockout: 0, total: 66 });
+  deq(c({ format: 'groups_knockout', teamCount: 14, groupCount: 4, thirdPlace: true }), { group: 18, knockout: 8, total: 26 });
+  deq(c({ format: 'groups_knockout', teamCount: 5 }), { group: 10, knockout: 3, total: 13 });
+  deq(c({ format: 'knockout', teamCount: 3, thirdPlace: true }), { group: 0, knockout: 2, total: 2 });
+  deq(c({ format: 'knockout', teamCount: 5, thirdPlace: true }), { group: 0, knockout: 5, total: 5 });
+});
+check('số đội đi tiếp mỗi bảng', () => {
+  const n = (ev, groupCount) => h.advancingPerGroup(h.getEventSettings(ev), groupCount);
+  deq([n({}, 1), n({}, 3), n({ advance_per_group: 1 }, 3), n({ format: 'round_robin' }, 1)], [4, 2, 1, 0]);
+});
+
+// ---- Draw drafts ----
+const KO = 'knockout';
+const draftOf = (o) => {
+  const r = h.planDraw(Object.assign({ method: 'seeded', seed: 'ABCD-EFGH', groupCount: 1, advancePerGroup: 2, avoidSameClub: false }, o));
+  assert.ok(r.ok, r.reason);
+  return r.draft;
+};
+const ids = (teams) => teams.map((t) => t.id).sort();
+const firstRoundClashes = (slots, teams) => {
+  const clubs = Object.fromEntries(teams.map((t) => [t.id, t.clubs]));
+  let count = 0;
+  for (let i = 0; i < slots.length; i += 2) {
+    if (slots[i] && slots[i + 1] && clubs[slots[i]].some((c) => clubs[slots[i + 1]].includes(c))) count++;
+  }
+  return count;
+};
+
+check('loại trực tiếp: 2–64 đội, mỗi đội đúng một lần, không cặp nào trống cả hai', () => {
+  for (const method of ['seeded', 'random']) {
+    for (let n = 2; n <= 64; n++) {
+      const teams = makeTeams(n);
+      const draft = draftOf({ format: KO, method, teams });
+      deq(plain(draft.slots).filter(Boolean).sort(), ids(teams), `${method} ${n}`);
+      deq(plain(draft.byes), plain(draft.slots).map((s, i) => (s ? -1 : i)).filter((i) => i >= 0));
+      for (let i = 0; i < draft.slots.length; i += 2) assert.ok(draft.slots[i] || draft.slots[i + 1], `${method} ${n}`);
+    }
+  }
+});
+check('hạt giống 1 và 2 ở hai nửa sơ đồ; hạt giống cao được miễn vòng đầu', () => {
+  for (const code of ['A', 'B', 'C', 'D']) {
+    const teams = makeTeams(6); teams[5].seed = 1; teams[4].seed = 2;
+    const { slots } = draftOf({ format: KO, teams, seed: code });
+    const at = (t) => slots.indexOf(t.id);
+    assert.notStrictEqual(at(teams[5]) < 4, at(teams[4]) < 4);
+    for (const t of [teams[5], teams[4]]) assert.strictEqual(slots[at(t) ^ 1], null);
+  }
+});
+check('không nhập hạt giống: phong độ cao nhất vẫn được miễn vòng đầu', () => {
+  for (const code of ['A', 'B', 'C', 'D', 'E', 'F']) {
+    const { slots } = draftOf({ format: KO, teams: makeTeams(13), seed: code });
+    for (const id of ['t01', 't02', 't03']) assert.strictEqual(slots[slots.indexOf(id) ^ 1], null, `${code} ${id}`);
+  }
+});
+check('tránh cùng CLB không đổi ô của đội có số hạt giống', () => {
+  const teams = makeTeams(8, (i) => [i % 2 ? 'X' : 'Y']);
+  [1, 2, 3, 4].forEach((s, i) => { teams[i].seed = s; });
+  for (const code of ['A', 'B', 'C']) {
+    const on = draftOf({ format: KO, teams, seed: code, avoidSameClub: true }).slots;
+    const off = draftOf({ format: KO, teams, seed: code }).slots;
+    for (const t of teams.slice(0, 4)) assert.strictEqual(on.indexOf(t.id), off.indexOf(t.id));
+  }
+});
+check('tránh cùng CLB đạt mức ít trùng nhất có thể (so với vét cạn, 8 đội)', () => {
+  const permute = (a) => (a.length < 2 ? [a] : a.flatMap((x, i) => permute([...a.slice(0, i), ...a.slice(i + 1)]).map((p) => [x, ...p])));
+  const lower = permute([4, 5, 6, 7]);
+  const mids = [[2, 3], [3, 2]];
+  const order = plain(h.standardBracketOrder(8));
+  for (let k = 0; k < 50; k++) {
+    const rng = h.mulberry32(k + 1);
+    const teams = makeTeams(8, () => ['C' + Math.floor(rng() * 3)]);
+    let best = Infinity;
+    for (const m of mids) for (const l of lower) {
+      const ranked = [0, 1, ...m, ...l].map((i) => teams[i].id);
+      best = Math.min(best, firstRoundClashes(order.map((r) => ranked[r - 1]), teams));
+    }
+    assert.strictEqual(firstRoundClashes(draftOf({ format: KO, teams, seed: 'S' + k, avoidSameClub: true }).slots, teams), best, 'bộ ' + k);
+  }
+});
+check('tất cả cùng một CLB vẫn bốc được và liệt kê đủ cặp', () => {
+  const teams = makeTeams(8, () => ['AMZ', 'CLB hai']);
+  const draft = draftOf({ format: KO, teams, avoidSameClub: true });
+  const conflicts = plain(h.listClubConflicts(draft, teams));
+  assert.strictEqual(conflicts.length, 4);
+  assert.strictEqual(conflicts[0].where, 'Vòng đầu');
+  assert.strictEqual(conflicts[0].teamIds.length, 2);
+  const grouped = draftOf({ format: 'groups_knockout', teams, groupCount: 2 });
+  deq(plain(h.listClubConflicts(grouped, teams)).map((c) => [c.where, c.club, c.teamIds.length]),
+    [['Bảng A', 'AMZ', 4], ['Bảng A', 'CLB hai', 4], ['Bảng B', 'AMZ', 4], ['Bảng B', 'CLB hai', 4]]);
+});
+check('cùng mã ra cùng kết quả, thứ tự danh sách đầu vào không ảnh hưởng', () => {
+  for (const format of ['round_robin', 'groups_knockout', KO]) {
+    for (const method of ['seeded', 'random']) {
+      const teams = makeTeams(12, (i) => ['C' + (i % 5)]);
+      const o = { format, method, groupCount: format === 'groups_knockout' ? 3 : 1, avoidSameClub: true };
+      deq(draftOf({ ...o, teams }), draftOf({ ...o, teams: teams.slice().reverse() }), `${format} ${method}`);
+      if (method === 'random') assert.notDeepStrictEqual(plain(draftOf({ ...o, teams })), { ...plain(draftOf({ ...o, teams, seed: 'KHAC' })), seed: 'ABCD-EFGH' });
+    }
+  }
+});
+check('trùng hạt giống: chặn khi theo hạt giống, bỏ qua khi ngẫu nhiên', () => {
+  const teams = makeTeams(8); teams[0].seed = 1; teams[3].seed = 1;
+  for (const format of [KO, 'groups_knockout']) {
+    const o = { format, teams, groupCount: 2, advancePerGroup: 2, seed: 'X' };
+    const seeded = h.planDraw({ ...o, method: 'seeded' });
+    assert.strictEqual(seeded.ok, false);
+    assert.match(seeded.reason, /Trùng số hạt giống: 1/);
+    assert.strictEqual(h.planDraw({ ...o, method: 'random' }).ok, true);
+  }
+});
+check('ngẫu nhiên: đội mạnh nhất không cố định ở bảng A', () => {
+  const first = new Set();
+  for (let k = 0; k < 20; k++) {
+    const d = draftOf({ format: 'groups_knockout', method: 'random', teams: makeTeams(8), groupCount: 2, seed: 'S' + k });
+    first.add(plain(d.groups)[0].teamIds.includes('t01'));
+    deq(d.groups[0].pots, []);
+  }
+  assert.strictEqual(first.size, 2);
+});
+check('tự xếp: ô trống đủ cho mọi đội, không có mã', () => {
+  const g = draftOf({ format: 'groups_knockout', method: 'manual', teams: makeTeams(14), groupCount: 4 });
+  deq(plain(g.groups).map((x) => [x.name, x.teamIds.length]), [['Bảng A', 4], ['Bảng B', 4], ['Bảng C', 3], ['Bảng D', 3]]);
+  assert.ok(plain(g.groups).every((x) => x.teamIds.every((id) => id === null)));
+  assert.strictEqual(g.seed, null);
+  const k = draftOf({ format: KO, method: 'manual', teams: makeTeams(5) });
+  assert.strictEqual(k.slots.length, 8);
+  assert.strictEqual(k.byes.length, 3);
+  assert.strictEqual(new Set(plain(k.byes).map((i) => i >> 1)).size, 3);
+});
+check('planDraw từ chối số đội ngoài giới hạn', () => {
+  assert.strictEqual(h.planDraw({ format: 'round_robin', method: 'seeded', teams: makeTeams(13), seed: 'X' }).ok, false);
+});
+
+// ---- Editing a draft ----
+const at = (group, index) => ({ group, index });
+check('đổi chỗ hai đội khác bảng: nhóm hạt giống đi theo đội, bản gốc không đổi', () => {
+  const d = draftOf({ format: 'groups_knockout', teams: makeTeams(8), groupCount: 2 });
+  const before = plain(d);
+  const s = plain(h.swapDrawTeams(d, at(0, 0), at(1, 3)));
+  deq(d, before);
+  assert.strictEqual(s.groups[0].teamIds[0], before.groups[1].teamIds[3]);
+  assert.strictEqual(s.groups[0].pots[0], before.groups[1].pots[3]);
+  assert.strictEqual(s.groups[1].teamIds[3], before.groups[0].teamIds[0]);
+  assert.strictEqual(s.groups[1].pots[3], 1);
+  assert.strictEqual(before.adjusted, false);
+  assert.strictEqual(s.adjusted, true);
+  assert.strictEqual(h.swapDrawTeams(h.swapDrawTeams(d, at(0, 0), at(1, 3)), at(0, 0), at(1, 3)).adjusted, true);
+  deq(h.swapDrawTeams(d, at(0, 1), at(0, 1)), before);
+});
+check('đổi chỗ trong loại trực tiếp; ô miễn vòng đầu không đổi được', () => {
+  const d = draftOf({ format: KO, teams: makeTeams(5) });
+  const before = plain(d);
+  const filled = before.slots.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
+  const s = plain(h.swapDrawTeams(d, at(null, filled[0]), at(null, filled[1])));
+  assert.strictEqual(s.slots[filled[0]], before.slots[filled[1]]);
+  assert.strictEqual(s.adjusted, true);
+  deq(h.swapDrawTeams(d, at(null, filled[0]), at(null, before.byes[0])), before);
+});
+check('xếp tay: đặt, dời, thay đội rồi kiểm tra đủ', () => {
+  const teams = makeTeams(4);
+  let d = draftOf({ format: KO, method: 'manual', teams });
+  d = h.placeDrawTeam(d, 't01', at(null, 0));
+  d = h.placeDrawTeam(d, 't02', at(null, 1));
+  d = h.placeDrawTeam(d, 't01', at(null, 1));
+  deq(d.slots, ['t02', 't01', null, null]);
+  d = h.placeDrawTeam(d, 't03', at(null, 0));
+  deq(d.slots, ['t03', 't01', null, null]);
+  d = h.placeDrawTeam(d, 't04', at(null, 2));
+  deq(h.checkDraft(d, teams), { ok: false, reason: 'Còn 1 đội chưa xếp.', missing: ['t02'] });
+  d = h.placeDrawTeam(d, 't02', at(null, 3));
+  deq(h.checkDraft(d, teams), { ok: true, reason: 'ok', missing: [] });
+  assert.strictEqual(d.adjusted, false);
+});
+check('xếp tay: không đặt được đội vào ô miễn vòng đầu', () => {
+  const d = draftOf({ format: KO, method: 'manual', teams: makeTeams(5) });
+  deq(h.placeDrawTeam(d, 't01', at(null, d.byes[0])), d);
+});
+check('đội đã bỏ xác nhận còn trong bản nháp thì không chốt được', () => {
+  const teams = makeTeams(8);
+  const d = draftOf({ format: 'groups_knockout', teams, groupCount: 2 });
+  assert.strictEqual(h.checkDraft(d, teams).ok, true);
+  assert.strictEqual(h.checkDraft(d, teams.slice(1)).ok, false);
+  deq(h.checkDraft(d, teams.concat({ id: 'moi' })).missing, ['moi']);
+});
+
+check('hai VĐV cùng CLB trong một đội không bị đếm thành hai đội trùng CLB', () => {
+  const teams = makeTeams(4, (i) => ['CLB ' + i, 'clb ' + i]);
+  deq(h.planGroupDraw({ teams, groupCount: 2, seed: 'X', avoidSameClub: true }).clubConflicts, []);
+});
+
+// ---- Third place and the documents to save ----
+const slotsFor = (n) => draftOf({ format: KO, teams: makeTeams(n) }).slots;
+const counter = () => { let i = 0; return (col) => col + '-' + i++; };
+const saveOf = (draft, thirdPlace = false) => plain(h.buildDrawSave(draft, { eventId: 'e1', revision: 3, thirdPlace, newId: counter() }));
+
+check('tranh hạng 3 chỉ có khi đủ hai trận bán kết', () => {
+  const third = (n) => h.buildKnockoutMatches(slotsFor(n), { thirdPlace: true }).filter((m) => m.round_type === 'third_place').length;
+  deq([2, 3, 4, 5, 8, 16].map(third), [0, 0, 1, 1, 1, 1]);
+  assert.strictEqual(h.buildKnockoutMatches(slotsFor(8), {}).length, 7);
+});
+check('đội thua hai trận bán kết vào hai ô khác nhau của trận tranh hạng 3', () => {
+  const all = plain(h.buildKnockoutMatches(slotsFor(8), { thirdPlace: true }));
+  deq(all.filter((m) => m.round_type === 'semifinal').map((m) => [m.loser_next_key, m.loser_next_slot]), [['third', 'a'], ['third', 'b']]);
+  const third = all.find((m) => m.key === 'third');
+  const final = all.find((m) => m.round_type === 'final');
+  deq([third.round_index, third.bracket_pos, third.next_key, third.team_a_id], [final.round_index, 2, null, null]);
+});
+check('planKnockout nhận tranh hạng 3 và 1 đội mỗi bảng', () => {
+  const standings = [['a1', 'a2'], ['b1', 'b2'], ['c1', 'c2'], ['d1', 'd2']];
+  const one = h.planKnockout({ standingsByGroup: standings, advancePerGroup: 1, thirdPlace: true });
+  deq(plain(one.matches).map((m) => m.round_type), ['semifinal', 'semifinal', 'final', 'third_place']);
+  deq(one.qualifiers, ['a1', 'b1', 'c1', 'd1']);
+});
+check('getLoserAdvancement trả đội thua', () => {
+  const m = { team_a_id: 'x', team_b_id: 'y', loser_next_match_id: 'm9', loser_next_slot: 'b' };
+  deq(h.getLoserAdvancement(m, 'x'), { nextMatchId: 'm9', field: 'team_b_id', value: 'y' });
+  deq(h.getLoserAdvancement({ ...m, loser_next_slot: 'a' }, 'y'), { nextMatchId: 'm9', field: 'team_a_id', value: 'x' });
+  assert.strictEqual(h.getLoserAdvancement({ team_a_id: 'x', team_b_id: 'y' }, 'x'), null);
+  assert.strictEqual(h.getLoserAdvancement(m, 'z'), null);
+});
+check('mọi liên kết trỏ tới trận có thật, không ô nào nhận hai đội', () => {
+  for (const thirdPlace of [false, true]) {
+    for (let n = 2; n <= 64; n++) {
+      const { matches, eventUpdate } = saveOf(draftOf({ format: KO, teams: makeTeams(n) }), thirdPlace);
+      const byId = new Map(matches.map((m) => [m.id, m.data]));
+      const filled = [];
+      for (const { id, data } of matches) {
+        if (data.team_a_id) filled.push(id + 'a');
+        if (data.team_b_id) filled.push(id + 'b');
+        for (const p of ['', 'loser_']) {
+          if (!data[p + 'next_match_id']) continue;
+          assert.ok(byId.has(data[p + 'next_match_id']));
+          filled.push(data[p + 'next_match_id'] + data[p + 'next_slot']);
+        }
+      }
+      assert.strictEqual(new Set(filled).size, filled.length, `${n}`);
+      assert.strictEqual(filled.length, matches.length * 2, `${n}`);
+      assert.strictEqual(byId.get(eventUpdate.final_match_id).round_type, 'final');
+      deq(eventUpdate.knockout_match_ids, matches.map((m) => m.id));
+    }
+  }
+});
+check('số trận trong bản lưu khớp countDrawMatches', () => {
+  const cases = [['round_robin', 7, 1], ['groups_knockout', 14, 4], [KO, 2, 1], [KO, 3, 1], [KO, 11, 1]];
+  for (const [format, n, groupCount] of cases) {
+    const save = saveOf(draftOf({ format, teams: makeTeams(n), groupCount }), true);
+    const count = h.countDrawMatches({ format, teamCount: n, groupCount, advancePerGroup: 2, thirdPlace: true });
+    assert.strictEqual(save.matches.length, format === KO ? count.knockout : count.group, format + n);
+  }
+});
+check('chia bảng theo hạt giống ghi đủ các trường như trước', () => {
+  const save = saveOf(draftOf({ format: 'groups_knockout', teams: makeTeams(8), groupCount: 2 }));
+  deq(save.groups.map((g) => g.id), ['groups-0', 'groups-7']);
+  deq(Object.keys(save.groups[0].data).sort(), ['bracket_revision', 'event_id', 'group_order', 'name', 'seed_pot', 'team_ids']);
+  deq(save.groups[0].data.seed_pot, [1, 2, 3, 4]);
+  deq(Object.keys(save.matches[0].data).sort(), ['bracket_revision', 'court_number', 'event_id', 'group_id', 'match_number', 'round', 'round_type',
+    'scheduled_time', 'score_a', 'score_b', 'status', 'team_a_id', 'team_b_id', 'winner_id']);
+  assert.strictEqual(save.matches[0].data.group_id, 'groups-0');
+  deq(save.eventUpdate, {
+    draw_seed: 'ABCD-EFGH', draw_group_count: 2, draw_algo_version: 2, draw_method: 'seeded', draw_adjusted: false,
+    bracket_revision: 3, knockout_generated: false, knockout_match_ids: [], final_match_id: null,
+  });
+});
+check('loại trực tiếp: không tạo bảng, ghi luôn vòng loại', () => {
+  const save = saveOf(draftOf({ format: KO, teams: makeTeams(4) }));
+  deq(save.groups, []);
+  assert.strictEqual(save.eventUpdate.knockout_generated, true);
+  assert.strictEqual(save.eventUpdate.draw_group_count, null);
+  assert.ok(save.matches.every((m) => !('loser_next_match_id' in m.data)));
+  deq(Object.keys(save.matches[0].data).sort(), ['bracket_pos', 'bracket_revision', 'court_number', 'event_id', 'group_id', 'next_match_id', 'next_slot',
+    'round_index', 'round_type', 'scheduled_time', 'score_a', 'score_b', 'status', 'team_a_id', 'team_b_id', 'winner_id']);
 });
 
 console.log(`\n${passCount} passed, ${failCount} failed`);

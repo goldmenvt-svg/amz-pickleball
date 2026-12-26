@@ -30,7 +30,7 @@ self.addEventListener('fetch', e => {
   // Range requests (video seeking) and large media must bypass the cache.
   if (req.headers.has('range') || url.pathname.endsWith('.mp4')) return;
   // Never cache the admin panel or API responses (authenticated / personal data).
-  if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/api/')) return;
+  if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/js/admin-') || url.pathname.startsWith('/api/')) return;
 
   e.respondWith(
     fetch(req)

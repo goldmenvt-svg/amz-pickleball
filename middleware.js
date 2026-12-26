@@ -1,5 +1,5 @@
 export const config = {
-  matcher: ['/admin.html', '/admin'],
+  matcher: ['/admin.html', '/admin', '/js/admin-draw-core.js'],
 };
 
 async function sha256Hex(text) {
