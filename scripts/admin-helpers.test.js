@@ -37,6 +37,9 @@ function loadHelpers() {
 }
 
 const h = loadHelpers();
+const plain = (v) => JSON.parse(JSON.stringify(v));
+// Values created inside the vm context have a different Array prototype: compare by value.
+const deq = (a, b, msg) => assert.deepStrictEqual(plain(a), plain(b), msg);
 
 check('validPhone accepts Vietnamese mobile numbers with spaces/dots', () => {
   assert.strictEqual(h.validPhone('0914 859 927'), true);
@@ -144,6 +147,47 @@ check('removePendingVideos drops only pending videos and counts them', () => {
   assert.strictEqual(res.removed, 2);
   assert.deepStrictEqual(Array.from(res.kept).filter(Boolean).map((v) => v.id), ['b', 'd']);
   assert.strictEqual(h.removePendingVideos(undefined).removed, 0);
+});
+
+// ---- Check-in khi sửa đăng ký ----
+check('sameTeam: cùng nội dung và cùng VĐV, không kể thứ tự', () => {
+  const old = { event_id: 'e1', player_1_id: 'a', player_2_id: 'b' };
+  assert.strictEqual(h.sameTeam(old, { event_id: 'e1', player_1_id: 'a', player_2_id: 'b' }), true);
+  assert.strictEqual(h.sameTeam(old, { event_id: 'e1', player_1_id: 'b', player_2_id: 'a' }), true);
+  assert.strictEqual(h.sameTeam({ event_id: 'e1', player_1_id: 'a' }, { event_id: 'e1', player_1_id: 'a', player_2_id: null }), true);
+});
+check('sameTeam: đổi VĐV hoặc đổi nội dung là đội khác', () => {
+  const old = { event_id: 'e1', player_1_id: 'a', player_2_id: 'b' };
+  assert.strictEqual(h.sameTeam(old, { event_id: 'e1', player_1_id: 'a', player_2_id: 'c' }), false);
+  assert.strictEqual(h.sameTeam(old, { event_id: 'e2', player_1_id: 'a', player_2_id: 'b' }), false);
+});
+
+// ---- Trùng lịch ----
+const regs = [
+  { id: 'r1', player_1_id: 'a', player_2_id: 'b' }, { id: 'r2', player_1_id: 'c', player_2_id: 'd' },
+  { id: 'r3', player_1_id: 'a', player_2_id: 'e' }, { id: 'r4', player_1_id: 'f', player_2_id: 'g' },
+  { id: 'r5', player_1_id: 'h', player_2_id: 'i' },
+];
+const m = (id, a, b, court, time, status) => ({ id, team_a_id: a, team_b_id: b, court_number: court, scheduled_time: time, status: status || 'scheduled' });
+const T = '2027-01-15T08:00';
+check('trùng sân, khác VĐV', () => deq(h.findScheduleConflicts([m('x', 'r1', 'r2', 1, T), m('y', 'r4', 'r5', 1, T)], regs),
+  { x: { court: ['y'], players: [] }, y: { court: ['x'], players: [] } }));
+check('trùng VĐV, khác sân', () => deq(h.findScheduleConflicts([m('x', 'r1', 'r2', 1, T), m('y', 'r3', 'r4', 2, T)], regs),
+  { x: { court: [], players: ['y'] }, y: { court: [], players: ['x'] } }));
+check('không trùng khi khác giờ, đã xong, chưa có sân hoặc chưa có đội', () => {
+  deq(h.findScheduleConflicts([m('x', 'r1', 'r2', 1, T), m('y', 'r3', 'r4', 1, '2027-01-15T08:30')], regs), {});
+  deq(h.findScheduleConflicts([m('x', 'r1', 'r2', 1, T, 'completed'), m('y', 'r3', 'r4', 1, T)], regs), {});
+  deq(h.findScheduleConflicts([m('x', 'r1', 'r2', null, T), m('y', 'r4', 'r5', null, T)], regs), {});
+  deq(h.findScheduleConflicts([m('x', null, null, 1, T), m('y', null, null, 2, T)], regs), {});
+  deq(h.findScheduleConflicts([m('x', 'r1', 'r2', 1, null), m('y', 'r1', 'r2', 1, null)], regs), {});
+});
+
+// ---- VĐV đăng ký gần đây ----
+check('recentPlayers xếp mới nhất trước, thiếu ngày nằm cuối', () => {
+  const list = [{ id: 'a', created_at: '2026-12-01T00:00:00Z' }, { id: 'b' }, { id: 'c', created_at: '2026-12-20T00:00:00Z' }];
+  deq(h.recentPlayers(list, 5).map((p) => p.id), ['c', 'a', 'b']);
+  deq(h.recentPlayers(list, 1).map((p) => p.id), ['c']);
+  deq(list.map((p) => p.id), ['a', 'b', 'c']);
 });
 
 console.log(`\n${passCount} passed, ${failCount} failed`);

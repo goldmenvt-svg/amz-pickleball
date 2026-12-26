@@ -342,7 +342,7 @@ var _fsdb = firebase.firestore();
   .match-assign { display:flex;gap:8px;align-items:center;flex-wrap:wrap; }
   .match-assign select,.match-assign input { background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);padding:5px 8px;font-size:12px;outline:none; }
   .match-assign select:focus,.match-assign input:focus { border-color:var(--accent); }
-  .conflict-warn { color:var(--orange);font-size:11px;margin-top:4px; }
+  .conflict-warn { color:var(--orange);font-size:14px;margin-top:4px;white-space:pre-line; }
 
   .score-row { display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--border); }
   .score-row:last-child { border-bottom:none; }
@@ -1682,7 +1682,7 @@ function getTeamClubs(regId) {
 
 function getConfirmedTeamsForDraw(evId) {
   return registrations.filter(function(r) { return r.event_id === evId && r.status === 'confirmed'; })
-    .map(function(r) { return { id: r.id, elo: getTeamElo(r.id), clubs: getTeamClubs(r.id) }; });
+    .map(function(r) { return { id: r.id, elo: getTeamElo(r.id), clubs: getTeamClubs(r.id), seed: normalizeSeed(r.seed_number) }; });
 }
 
 function isDoublesEvent(eventId) {
@@ -2249,15 +2249,17 @@ async function saveReg2() {
     return;
   }
 
+  var existing = id ? registrations.find(function(r) { return r.id === id; }) : null;
   var data = {
     event_id: evId,
     player_1_id: p1Id,
     player_2_id: p2Id,
     payment_status: document.getElementById('r2-payment').value,
-    checkin_status: 'pending',
     seed_number: parseInt(document.getElementById('r2-seed').value) || null,
     status: document.getElementById('r2-status').value
   };
+  // An unchanged team's check-in is left out of the update: another device may have changed it since this page loaded.
+  if (!existing || !sameTeam(existing, data)) data.checkin_status = 'pending';
   closeModal('modal-reg2');
   showLoading(true);
   try {
@@ -2421,7 +2423,7 @@ function renderRegistrations2() {
   }
   var tbl = document.getElementById('regs-table');
   if (tbl) tbl.innerHTML = html;
-  renderWebRegistrations(filterTId);
+  renderWebRegistrations();
 }
 
 // === ĐƠN ĐĂNG KÝ TỪ WEBSITE (web_registrations) ===
@@ -2436,9 +2438,9 @@ async function loadWebRegistrations() {
   }
 }
 
-function renderWebRegistrations(filterTId) {
+function renderWebRegistrations() {
   var list = webRegistrations.filter(function(w) {
-    return w.status === 'pending' && (!filterTId || w.tournament_id === filterTId);
+    return w.status === 'pending';
   }).sort(function(a, b) { return String(b.created_at || '').localeCompare(String(a.created_at || '')); });
   var countEl = document.getElementById('webRegCount');
   if (countEl) countEl.textContent = list.length;
@@ -2448,12 +2450,13 @@ function renderWebRegistrations(filterTId) {
   } else {
     list.forEach(function(w) {
       var ev = events.find(function(e) { return e.id === w.event_id; });
+      var tour = tournaments.find(function(t) { return t.id === (ev ? ev.tournament_id : w.tournament_id); });
       html += '<tr>' +
         '<td><div style="display:flex;gap:10px;align-items:flex-start">' + webRegPhotoHtml(w.player_photo, 'Ảnh ' + (w.player_name || 'VĐV')) +
           '<div><strong>' + esc(w.player_name) + '</strong>' + (w.player_email ? '<div style="font-size:12px;color:var(--muted)">' + esc(w.player_email) + '</div>' : '') +
           (w.note ? '<div style="font-size:12px;color:var(--muted)">Ghi chú: ' + esc(w.note) + '</div>' : '') + '</div></div></td>' +
         '<td>' + esc(w.player_phone) + '</td>' +
-        '<td style="font-size:12px;color:var(--muted)">' + esc(ev ? ev.name : (w.event_name || '?')) + (ev ? '' : ' <span class="badge badge-red">Không còn nội dung</span>') + '</td>' +
+        '<td style="font-size:12px;color:var(--muted)">' + esc(ev ? ev.name : (w.event_name || '?')) + (ev ? '' : ' <span class="badge badge-red">Không còn nội dung</span>') + (tour ? '<div>' + esc(tour.name) + '</div>' : '') + '</td>' +
         '<td><div style="display:flex;gap:10px;align-items:center">' + webRegPhotoHtml(w.partner_photo, 'Ảnh ' + (w.partner_name || 'đồng đội')) + '<span>' + esc(w.partner_name || '—') + '</span></div></td>' +
         '<td>' + esc(w.level || '—') + '</td>' +
         '<td style="font-size:12px;color:var(--muted)">' + esc(w.created_at ? formatDateDMY(String(w.created_at).substring(0,10)) : '—') + '</td>' +
@@ -2569,6 +2572,7 @@ async function rejectWebReg(webId) {
     await _fsdb.collection('web_registrations').doc(w.id).update({ status: 'rejected', reviewed_at: nowIso });
     w.status = 'rejected'; w.reviewed_at = nowIso;
     renderRegistrations2();
+    renderToday();
     toast('Đã từ chối đơn');
   } catch (e) {
     console.error('rejectWebReg error:', e);
@@ -2597,8 +2601,7 @@ function onBracketEventChange() {
   var hasGroups = groups.some(function(g) { return g.event_id === evId; });
   document.getElementById('bracket-done').style.display = hasGroups ? 'block' : 'none';
   document.getElementById('btn-reset-bracket').style.display = hasGroups ? '' : 'none';
-  document.getElementById('bracket-preview').style.display = 'none';
-  _bracketPreview = null;
+  clearBracketPreview();
   document.getElementById('btn-gen-bracket').textContent = 'Bốc thăm chia bảng';
   var confirmedRegs = registrations.filter(function(r) { return r.event_id === evId && r.status === 'confirmed'; });
   document.getElementById('bracket-team-count').textContent = confirmedRegs.length;
@@ -2650,7 +2653,7 @@ function onBracketGroupCountChange() {
   var confirmedRegs = registrations.filter(function(r) { return r.event_id === evId && r.status === 'confirmed'; });
   var unpaired = isDoublesEvent(evId) ? confirmedRegs.filter(function(r) { return !r.player_2_id; }).length : 0;
   updateBracketHint(confirmedRegs.length, unpaired);
-  if (_bracketPreview) { document.getElementById('bracket-preview').style.display = 'none'; _bracketPreview = null; }
+  clearBracketPreview();
 }
 
 // === AUTO PAIRING MVP — UI PREVIEW (ADR-0007 Commit 3, chỉ preview, không ghi Firestore) ===
@@ -2881,6 +2884,15 @@ async function saveAutoPairingResults() {
   }
 }
 
+function clearBracketPreview() {
+  document.getElementById('bracket-preview').style.display = 'none';
+  _bracketPreview = null;
+}
+
+function drawEntriesKey(teams) {
+  return teams.map(function(t) { return t.id + ':' + (t.seed || ''); }).sort().join('|');
+}
+
 function generateBracketPreview() {
   var evId = _bracketEventId;
   if (!evId) return;
@@ -2888,8 +2900,8 @@ function generateBracketPreview() {
   var gc = parseInt(document.getElementById('bracket-group-count').value, 10) || suggestGroupCount(teams.length);
   var seed = newDrawSeed();
   var plan = planGroupDraw({ teams: teams, groupCount: gc, seed: seed, avoidSameClub: document.getElementById('bracket-avoid-club').checked });
-  if (!plan.ok) { showToastError(plan.reason); return; }
-  _bracketPreview = { eventId: evId, seed: plan.seed, groupCount: gc, groups: plan.groups };
+  if (!plan.ok) { clearBracketPreview(); showToastError(plan.reason); return; }
+  _bracketPreview = { eventId: evId, entriesKey: drawEntriesKey(teams), seed: plan.seed, groupCount: gc, groups: plan.groups };
   var html = '';
   plan.groups.forEach(function(g) {
     html += '<div class="bracket-group"><div class="bracket-group-title">' + esc(g.name) + '</div>';
@@ -2922,6 +2934,11 @@ async function confirmBracket() {
     showToastError('Nội dung này đã được chia bảng rồi. Muốn chia lại hãy bấm "Chia lại từ đầu".');
     return;
   }
+  if (drawEntriesKey(getConfirmedTeamsForDraw(evId)) !== preview.entriesKey) {
+    onBracketEventChange();
+    showToastError('Danh sách đội hoặc hạt giống đã đổi sau khi bốc thăm. Hãy bốc lại.');
+    return;
+  }
   var ev = events.find(function(e) { return e.id === evId; }) || {};
   var nextRevision = (parseInt(ev.bracket_revision, 10) || 0) + 1;
   var writes = [];
@@ -2943,7 +2960,7 @@ async function confirmBracket() {
     });
   });
   var eventUpdate = {
-    draw_seed: preview.seed, draw_group_count: preview.groupCount, draw_algo_version: 1,
+    draw_seed: preview.seed, draw_group_count: preview.groupCount, draw_algo_version: 2,
     bracket_revision: nextRevision, knockout_generated: false, knockout_match_ids: [], final_match_id: null
   };
   if (writes.length + 1 > 499) {
@@ -3118,10 +3135,12 @@ function renderSchedule() {
           '<select data-field="court" data-mid="' + esc(m.id) + '" onchange="scheduleMatchUpdate(this)">' + courtOpts + '</select>' +
           '<input type="datetime-local" data-field="time" data-mid="' + esc(m.id) + '" value="' + esc(m.scheduled_time || '') + '" onchange="scheduleMatchUpdate(this)">' +
         '</div>' +
+        '<div class="conflict-warn" id="conflict-' + esc(m.id) + '"></div>' +
       '</div>';
     });
   }
   document.getElementById('schedule-container').innerHTML = html || '<div class="empty-state"><p>Không có trận đấu</p></div>';
+  refreshScheduleConflicts();
 }
 
 function scheduleMatchUpdate(el) {
@@ -3131,29 +3150,29 @@ function scheduleMatchUpdate(el) {
   if (!m) return;
   if (field === 'court') m.court_number = parseInt(el.value) || null;
   if (field === 'time') m.scheduled_time = el.value || null;
-  checkConflict(mid);
+  refreshScheduleConflicts();
 }
 
-function checkConflict(mid) {
-  var m = matches.find(function(x) { return x.id === mid; });
-  if (!m || !m.scheduled_time) { var w = document.getElementById('conflict-' + mid); if (w) w.textContent = ''; return; }
-  var reg = registrations.find(function(r) { return r.id === m.team_a_id; });
-  var playerIds = [];
-  if (reg) { if (reg.player_1_id) playerIds.push(reg.player_1_id); if (reg.player_2_id) playerIds.push(reg.player_2_id); }
-  var reg2 = registrations.find(function(r) { return r.id === m.team_b_id; });
-  if (reg2) { if (reg2.player_1_id) playerIds.push(reg2.player_1_id); if (reg2.player_2_id) playerIds.push(reg2.player_2_id); }
-  var conflicts = matches.filter(function(om) {
-    if (om.id === mid || !om.scheduled_time) return false;
-    if (om.scheduled_time.substring(0,16) !== m.scheduled_time.substring(0,16)) return false;
-    var oreg = registrations.find(function(r) { return r.id === om.team_a_id; });
-    var oreg2 = registrations.find(function(r) { return r.id === om.team_b_id; });
-    var oPids = [];
-    if (oreg) { if (oreg.player_1_id) oPids.push(oreg.player_1_id); if (oreg.player_2_id) oPids.push(oreg.player_2_id); }
-    if (oreg2) { if (oreg2.player_1_id) oPids.push(oreg2.player_1_id); if (oreg2.player_2_id) oPids.push(oreg2.player_2_id); }
-    return playerIds.some(function(pid) { return oPids.indexOf(pid) >= 0; });
+function refreshScheduleConflicts() {
+  var conflicts = findScheduleConflicts(matches, registrations);
+  function names(ids) {
+    return ids.map(function(id) {
+      var o = matches.find(function(x) { return x.id === id; });
+      return (o.team_a_id ? getTeamName(o.team_a_id) : 'Chờ đội') + ' – ' + (o.team_b_id ? getTeamName(o.team_b_id) : 'Chờ đội');
+    }).join('; ');
+  }
+  document.querySelectorAll('#schedule-container .conflict-warn').forEach(function(el) {
+    var mid = el.id.slice('conflict-'.length);
+    var c = conflicts[mid];
+    var lines = [];
+    if (c) {
+      var m = matches.find(function(x) { return x.id === mid; });
+      var time = m.scheduled_time.substring(11, 16);
+      if (c.court.length) lines.push('⚠ Trùng sân ' + m.court_number + ' lúc ' + time + ' với: ' + names(c.court));
+      if (c.players.length) lines.push('⚠ VĐV có trận khác lúc ' + time + ': ' + names(c.players));
+    }
+    el.textContent = lines.join('\n');
   });
-  var wEl = document.getElementById('conflict-' + mid);
-  if (wEl) wEl.textContent = conflicts.length ? '⚠ Xung đột lịch cùng giờ!' : '';
 }
 
 async function saveAllSchedule() {
@@ -3181,6 +3200,15 @@ function onScoresTournamentChange() {
   evs.forEach(function(e) { html += '<option value="' + esc(e.id) + '">' + esc(e.name) + '</option>'; });
   document.getElementById('scores-event').innerHTML = html;
   document.getElementById('scores-container').innerHTML = '<div class="empty-state"><p>Chọn nội dung thi đấu</p></div>';
+}
+
+// Scores typed but not saved yet, by match id: re-rendering the list must not lose them.
+var _scoreDrafts = Object.create(null);
+
+function rememberScoreDraft(input) {
+  var id = input.id.slice(3);
+  var draft = _scoreDrafts[id] || (_scoreDrafts[id] = { a: '', b: '' });
+  draft[input.id.charAt(1)] = input.value;
 }
 
 function renderScores() {
@@ -3212,9 +3240,9 @@ function renderScores() {
       var winA = m.winner_id === m.team_a_id;
       html += '<div class="score-row">' +
         '<div class="score-teams">' +
-          '<span' + (winA ? ' style="color:var(--accent);font-weight:700"' : '') + '>' + esc(teamA) + '</span>' +
+          '<span' + (winA ? ' style="color:var(--accent-ink);font-weight:700"' : '') + '>' + esc(teamA) + '</span>' +
           ' <strong style="color:var(--muted)">' + (m.score_a || 0) + ' – ' + (m.score_b || 0) + '</strong> ' +
-          '<span' + (!winA ? ' style="color:var(--accent);font-weight:700"' : '') + '>' + esc(teamB) + '</span>' +
+          '<span' + (!winA ? ' style="color:var(--accent-ink);font-weight:700"' : '') + '>' + esc(teamB) + '</span>' +
           roundLabel +
           '<div class="score-meta">' + (schedInfo || '') + '</div>' +
         '</div>' +
@@ -3228,14 +3256,15 @@ function renderScores() {
         '<span class="badge badge-muted">Chờ đội</span>' +
       '</div>';
     } else {
+      var draft = _scoreDrafts[m.id] || { a: '', b: '' };
       html += '<div class="score-row">' +
         '<div class="score-teams">' + esc(teamA) + ' vs ' + esc(teamB) + roundLabel +
           '<div class="score-meta">' + (schedInfo || 'Chưa xếp sân/giờ') + '</div>' +
         '</div>' +
         '<div class="score-inputs">' +
-          scoreSideHTML('sa-' + m.id, teamA) +
+          scoreSideHTML('sa-' + m.id, teamA, draft.a) +
           '<span class="score-dash">—</span>' +
-          scoreSideHTML('sb-' + m.id, teamB) +
+          scoreSideHTML('sb-' + m.id, teamB, draft.b) +
           '<button class="btn btn-primary btn-sm score-save" onclick="submitScore(' + jsArg(m.id) + ')">Lưu điểm</button>' +
         '</div>' +
       '</div>';
@@ -3245,10 +3274,10 @@ function renderScores() {
   document.getElementById('scores-container').innerHTML = html;
 }
 
-function scoreSideHTML(inputId, teamName) {
+function scoreSideHTML(inputId, teamName, value) {
   return '<span class="score-side">' +
     '<button type="button" class="score-step" aria-label="Bớt 1 điểm ' + esc(teamName) + '" onclick="stepScore(' + jsArg(inputId) + ', -1)">−</button>' +
-    '<input class="score-input" type="number" inputmode="numeric" id="' + esc(inputId) + '" min="0" max="99" placeholder="0" aria-label="Điểm ' + esc(teamName) + '">' +
+    '<input class="score-input" type="number" inputmode="numeric" id="' + esc(inputId) + '" min="0" max="99" placeholder="0" value="' + esc(value) + '" aria-label="Điểm ' + esc(teamName) + '">' +
     '<button type="button" class="score-step" aria-label="Thêm 1 điểm ' + esc(teamName) + '" onclick="stepScore(' + jsArg(inputId) + ', 1)">+</button>' +
   '</span>';
 }
@@ -3258,6 +3287,7 @@ function stepScore(inputId, delta) {
   if (!el) return;
   var v = parseInt(el.value, 10) || 0;
   el.value = Math.max(0, Math.min(99, v + delta));
+  rememberScoreDraft(el);
 }
 
 function calcElo(rA, rB, resultA) {
@@ -3318,6 +3348,7 @@ async function submitScore(matchId) {
   try {
     var result = await commitScoreAndEloTransaction(matchId, sa, sb);
     // Chỉ cập nhật local SAU KHI transaction đã commit thành công — không lạc quan cập nhật trước.
+    delete _scoreDrafts[matchId];
     m.score_a = result.scoreA;
     m.score_b = result.scoreB;
     m.winner_id = result.winnerId;
@@ -4793,7 +4824,7 @@ function renderEloTable() {
   sorted.forEach(function(p, i) {
     var name = p.full_name || p.name || '?';
     html += '<tr>' +
-      '<td class="standings-rank"' + (i < 3 ? ' style="color:var(--accent)"' : '') + '>' + (i+1) + '</td>' +
+      '<td class="standings-rank"' + (i < 3 ? ' style="color:var(--accent-ink)"' : '') + '>' + (i+1) + '</td>' +
       '<td><strong>' + esc(name) + '</strong></td>' +
       '<td style="color:var(--muted)">' + esc(p.club || '—') + '</td>' +
       '<td><span class="elo-badge">' + (p.elo_score || 1000) + '</span></td>' +
@@ -4806,7 +4837,7 @@ function renderEloTable() {
 
 // === DASHBOARD 2 ===
 function renderDashboard2() {
-  var recent = players.slice(0, 5);
+  var recent = recentPlayers(players, 5);
   var html = '';
   recent.forEach(function(p) {
     var name = p.full_name || p.name || '?';
@@ -4830,6 +4861,10 @@ function attachNewNavHandlers() {
   _navHandlerAttached = true;
   var sfEl = document.getElementById('scores-filter');
   if (sfEl) sfEl.addEventListener('change', renderScores);
+  var scEl = document.getElementById('scores-container');
+  if (scEl) scEl.addEventListener('input', function(e) {
+    if (e.target.classList.contains('score-input')) rememberScoreDraft(e.target);
+  });
 }
 
 // === CONSTANTS ===
@@ -4984,7 +5019,27 @@ function validateGroupCount(n, gc) {
 }
 function normalizeClub(c) { return String(c == null ? '' : c).trim().toLowerCase(); }
 
-// teams: [{id, elo, clubs:[string]}]. Seeds are split into pots of `groupCount` teams by Elo;
+function normalizeSeed(value) {
+  var n = Number(value);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+function orderTeamsForDraw(teams) {
+  return teams.slice().sort(function(a, b) {
+    var sa = normalizeSeed(a.seed) || Infinity, sb = normalizeSeed(b.seed) || Infinity;
+    if (sa !== sb) return sa < sb ? -1 : 1;
+    var d = (Number(b.elo) || 0) - (Number(a.elo) || 0);
+    return d !== 0 ? d : String(a.id).localeCompare(String(b.id));
+  });
+}
+
+function findDuplicateSeeds(teams) {
+  var seeds = teams.map(function(t) { return normalizeSeed(t.seed); }).filter(Boolean);
+  return seeds.filter(function(s, i) { return seeds.indexOf(s) === i && seeds.lastIndexOf(s) !== i; })
+    .sort(function(a, b) { return a - b; });
+}
+
+// teams: [{id, elo, clubs:[string], seed}]. Teams are ordered by orderTeamsForDraw and split into pots of `groupCount`;
 // pot 1 goes A, B, C… in order, later pots are drawn with the seed and placed to avoid two
 // teams of the same club in one group when avoidSameClub is on (best of several seeded tries).
 function planGroupDraw(opts) {
@@ -4992,12 +5047,11 @@ function planGroupDraw(opts) {
   var gc = opts.groupCount;
   var check = validateGroupCount(teams.length, gc);
   if (!check.ok) return { ok: false, reason: check.reason };
+  var duplicates = findDuplicateSeeds(teams);
+  if (duplicates.length) return { ok: false, reason: 'Trùng số hạt giống: ' + duplicates.join(', ') + '. Hãy sửa trong phần Đăng ký rồi bốc lại.' };
   var rng = mulberry32(hashSeed(opts.seed));
   var avoid = !!opts.avoidSameClub;
-  var sorted = teams.slice().sort(function(a, b) {
-    var d = (Number(b.elo) || 0) - (Number(a.elo) || 0);
-    return d !== 0 ? d : String(a.id).localeCompare(String(b.id));
-  });
+  var sorted = orderTeamsForDraw(teams);
   var groups = [];
   for (var g = 0; g < gc; g++) groups.push({ name: groupLabel(g), order: g + 1, teamIds: [], pots: [], clubs: {} });
   var clubsOf = {};
@@ -5414,6 +5468,48 @@ function playerTableToImportCSV(table, opts) {
   if (!count) return { error: 'File có cột "Họ tên" nhưng không có dòng VĐV nào.' };
   return { csv: lines.join('\n'), count: count, recognized: recognized, ignored: ignored, ratingFilled: ratingFilled };
 }
+function sameTeam(a, b) {
+  function key(r) { return [r.event_id].concat([r.player_1_id || '', r.player_2_id || ''].sort()).join('|'); }
+  return key(a) === key(b);
+}
+
+// Unfinished matches at the same minute that share a court or a player, across all events:
+// { matchId: { court: [matchId], players: [matchId] } }.
+function findScheduleConflicts(matchesArr, registrationsArr) {
+  var playersOf = {};
+  registrationsArr.forEach(function(r) { playersOf[r.id] = [r.player_1_id, r.player_2_id].filter(Boolean); });
+  var slots = {};
+  matchesArr.forEach(function(m) {
+    if (!m.scheduled_time || m.status === 'completed') return;
+    var key = m.scheduled_time.substring(0, 16);
+    (slots[key] = slots[key] || []).push({
+      id: m.id, court: Number(m.court_number) || null,
+      players: (playersOf[m.team_a_id] || []).concat(playersOf[m.team_b_id] || [])
+    });
+  });
+  var result = {};
+  function add(id, kind, otherId) {
+    if (!result[id]) result[id] = { court: [], players: [] };
+    result[id][kind].push(otherId);
+  }
+  Object.keys(slots).forEach(function(key) {
+    slots[key].forEach(function(a) {
+      slots[key].forEach(function(b) {
+        if (a === b) return;
+        if (a.court && a.court === b.court) add(a.id, 'court', b.id);
+        if (a.players.some(function(p) { return b.players.indexOf(p) >= 0; })) add(a.id, 'players', b.id);
+      });
+    });
+  });
+  return result;
+}
+
+function recentPlayers(playersArr, limit) {
+  return playersArr.slice().sort(function(a, b) {
+    return String(b.created_at || '').localeCompare(String(a.created_at || ''));
+  }).slice(0, limit);
+}
+
 // === ADMIN PURE HELPERS END ===
 
 // === AUTH (Firebase) ===
@@ -7171,7 +7267,7 @@ function labelTableCells(table) {
   });
 }
 (function initTableCards() {
-  ['recent-players', 'players-table', 'tournaments-table', 'regs-table', 'events-table', 'elo-table'].forEach(function(id) {
+  ['recent-players', 'players-table', 'tournaments-table', 'web-regs-table', 'regs-table', 'events-table', 'elo-table'].forEach(function(id) {
     var tbody = document.getElementById(id);
     if (!tbody) return;
     var table = tbody.closest('table');
@@ -7221,7 +7317,9 @@ function renderToday() {
   var unpaid = registrations.filter(function(r) { return r.payment_status !== 'paid' && r.status !== 'rejected' && r.status !== 'merged'; }).length;
   var pendingVideos = (typeof videoData !== 'undefined' && videoData && videoData.videos)
     ? videoData.videos.filter(function(v) { return v.status === 'pending'; }).length : 0;
+  var webPending = webRegistrations.filter(function(w) { return w.status === 'pending'; }).length;
   var todos = [
+    { n: webPending, label: 'đơn từ website chờ duyệt', page: 'registrations' },
     { n: waitingRegs, label: 'đăng ký chờ duyệt', page: 'registrations' },
     { n: unpaid, label: 'đăng ký chưa thanh toán', page: 'registrations' },
     { n: pendingVideos, label: 'video chờ duyệt', page: 'videos' }
