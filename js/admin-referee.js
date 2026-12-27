@@ -93,9 +93,9 @@ var RefereeUI = {
     if (this.error) return '<p class="hint-box tour-warn">' + esc(this.error) + '</p>';
     var board = this.board(tId), self = this;
     var review = this.sheets.filter(function(s) { return s.status === 'review' && sheetTournament(s) === tId; });
-    return '<div class="ref-bar"><span><strong>Trọng tài chấm bằng điện thoại</strong><span class="tour-meta"> ' +
+    return '<div class="ref-bar"><span><strong' + (board && !self.offline ? ' class="ref-live"' : '') + '>Trọng tài chấm bằng điện thoại</strong><span class="tour-meta"> ' +
       (board ? (self.offline ? 'Đang mất mạng, sẽ tự thử lại.' : 'Đang nhận điểm. Hãy để mở trang quản trị này trong lúc thi đấu.') : 'Chưa bật') + '</span></span>' +
-      (board ? '<button type="button" class="btn btn-outline" data-action="ref-open">Mã QR trọng tài</button>' : '<button type="button" class="btn btn-outline" data-action="ref-create">Tạo mã QR trọng tài</button>') + '</div>' +
+      (board ? '<button type="button" class="btn btn-outline" data-action="ref-open">Mã QR</button>' : '<button type="button" class="btn btn-outline" data-action="ref-create">Tạo mã QR</button>') + '</div>' +
       (review.length ? '<section class="hint-box tour-warn ref-review" aria-label="Phiếu cần xem lại"><strong>Phiếu cần xem lại (' + review.length + ')</strong>' + review.map(reviewHTML).join('') + '</section>' : '');
   }
 };

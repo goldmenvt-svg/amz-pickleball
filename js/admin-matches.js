@@ -33,7 +33,7 @@ var MatchesUI = {
     var mode = MatchesUI.filters[ev.id] || 'all', query = MatchesUI.queries[ev.id] || '';
     var options = { prefix: 't', schedule: true, conflicts: findScheduleConflicts(matches, registrations) };
     var view = matchSections(filterMatches(list, mode), groups.filter(function(g) { return g.event_id === ev.id; })).map(function(s) {
-      return '<section class="card tour-block"><h2>' + esc(s.name || roundLabelVi(s.roundType)) + '</h2>' + s.matches.map(function(m) {
+      return '<section class="card tour-block"><h2>' + esc(s.name || roundLabelVi(s.roundType)) + '</h2>' + openFirst(s.matches).map(function(m) {
         return matchRowHTML(m, Object.assign({ isHit: matchHit(m, query) }, options));
       }).join('') + '</section>';
     }).join('');
@@ -102,6 +102,29 @@ function scheduleFieldsHTML(match, versus) {
     (time.type === 'time' ? '' : ' max="9999-12-31T23:59"') + ' aria-label="' + esc('Giờ của trận ' + versus) + '"></label></div>';
 }
 
+function isOpenMatch(match) { return matchState(match) !== 'done'; }
+function openFirst(list) { return list.filter(isOpenMatch).concat(list.filter(function(m) { return !isOpenMatch(m); })); }
+function hasScoreDraft(match) { var draft = _scoreDrafts[match.id]; return !!draft && (draft.a !== '' || draft.b !== ''); }
+
+// What pressing the save button will record, so a wrong score is seen before it is saved.
+function saveLabel(match) {
+  var draft = _scoreDrafts[match.id] || {}, a = parseInt(draft.a, 10), b = parseInt(draft.b, 10);
+  if (!hasScoreDraft(match)) return 'Bấm + để nhập điểm';
+  if (!(a >= 0 && b >= 0) || a === b) return 'Lưu điểm';
+  return 'Lưu, ' + getTeamName(a > b ? match.team_a_id : match.team_b_id) + ' thắng ' + Math.max(a, b) + '–' + Math.min(a, b);
+}
+
+function showSaveLabel(matchId) {
+  var match = matches.find(function(m) { return m.id === matchId; });
+  if (!match) return;
+  document.querySelectorAll('[data-action="row-score"], #score-save').forEach(function(button) {
+    if (button.dataset.id !== matchId) return;
+    button.textContent = saveLabel(match);
+    button.classList.toggle('is-idle', !hasScoreDraft(match));
+    if (button.dataset.versus) button.setAttribute('aria-label', saveLabel(match) + ' (trận ' + button.dataset.versus + ')');
+  });
+}
+
 function matchRowHTML(match, options) {
   var state = matchState(match), ready = state === 'ready', done = state === 'done';
   var draft = _scoreDrafts[match.id] || { a: '', b: '' };
@@ -119,7 +142,7 @@ function matchRowHTML(match, options) {
     '<div class="mcard-top"><span>' + esc(info) + '</span><span class="mcard-state">' + MATCH_STATE_LABELS[state] + '</span></div>' +
     '<div class="mrow-body"><div class="mrow-teams">' + side('a', match.team_a_id, match.score_a) + side('b', match.team_b_id, match.score_b) + '</div>' +
     (editable || ready ? '<div class="mrow-side">' + (editable ? scheduleFieldsHTML(match, versus) : '') +
-      (ready ? '<button type="button" class="btn btn-primary" data-action="row-score" data-id="' + esc(match.id) + '" data-prefix="' + options.prefix + '" aria-label="' + esc('Lưu điểm trận ' + versus) + '">Lưu điểm</button>' : '') + '</div>' : '') + '</div>' +
+      (ready ? '<button type="button" class="btn btn-primary' + (hasScoreDraft(match) ? '' : ' is-idle') + '" data-action="row-score" data-id="' + esc(match.id) + '" data-prefix="' + options.prefix + '" data-versus="' + esc(versus) + '" aria-label="' + esc(saveLabel(match) + ' (trận ' + versus + ')') + '">' + esc(saveLabel(match)) + '</button>' : '') + '</div>' : '') + '</div>' +
     (done ? resultNoteHTML(match) : '') +
     (editable ? '<div class="mrow-note">' + scheduleNoteHTML(match, options.conflicts) + '</div>' : '') + '</article>';
 }
@@ -379,7 +402,7 @@ function renderScores() {
   } else if (!list.length) {
     html = '<div class="card empty-state"><p>Chưa có trận nào. Hãy bốc thăm trong trang giải trước.</p><button type="button" class="btn btn-primary" data-action="open-tournament" data-id="' + esc(tournament.id) + '">Mở trang giải</button></div>';
   } else {
-    var rows = sortByTime(filterMatches(list, mode)).map(function(m) {
+    var rows = openFirst(sortByTime(filterMatches(list, mode))).map(function(m) {
       var group = groups.find(function(g) { return g.id === m.group_id; });
       return matchRowHTML(m, { prefix: 's', schedule: false, eventName: shown.length > 1 ? TourUI.event(m.event_id).name : '', place: m.round_type === 'group' ? (group || {}).name : roundLabelVi(m.round_type) });
     }).join('');

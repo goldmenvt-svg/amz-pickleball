@@ -2,7 +2,7 @@
 // Browser tests for admin.html against an in-memory Firebase stand-in (no live services).
 // Usage: node scripts/admin-ui.test.js
 
-/* global window, document, innerWidth, getComputedStyle, goPage, matches, openReg2Modal, saveReg2, saveRowScore, renderScores, _scoreDrafts, rejectWebReg, getConfirmedTeamsForDraw, registrations, openTournamentPage, drawTeams, confirmDraw, resetBracket, generateKnockout, events, groups, writeImportData, planPairs, getEligiblePlayersForPairing, updateAutoPairStatus, openPlayerModal */
+/* global window, document, innerWidth, getComputedStyle, goPage, matches, openReg2Modal, saveReg2, saveRowScore, renderScores, renderToday, getTeamName, _scoreDrafts, rejectWebReg, getConfirmedTeamsForDraw, registrations, openTournamentPage, drawTeams, confirmDraw, resetBracket, generateKnockout, events, groups, writeImportData, planPairs, getEligiblePlayersForPairing, updateAutoPairStatus, openPlayerModal */
 
 const assert = require('assert');
 const { openAdmin, closeBrowser, sampleData } = require('./helpers/admin-page');
@@ -100,8 +100,8 @@ const stubScoreCommit = (page, fails) => page.evaluate((shouldFail) => {
   check('tên đội thắng đủ tương phản', {}, async (page) => {
     await openScores(page);
     await page.selectOption('#scores-filter', 'done');
-    const color = await page.evaluate(() => getComputedStyle(document.querySelector('#scores-container .mrow .win')).color);
-    assert.ok(contrast(color, 'rgb(255, 255, 255)') >= 4.5, `${color} trên nền trắng`);
+    const [color, ground] = await page.evaluate(() => { const s = getComputedStyle(document.querySelector('#scores-container .mrow .win')); return [s.color, s.backgroundColor]; });
+    assert.ok(contrast(color, ground) >= 4.5, `${color} trên ${ground}`);
   });
   check('hạng 1–3 điểm phong độ đủ tương phản', {}, async (page) => {
     const color = await page.evaluate(() => getComputedStyle(document.querySelector('#elo-table .standings-rank')).color);
@@ -114,11 +114,47 @@ const stubScoreCommit = (page, fails) => page.evaluate((shouldFail) => {
   web.events.push({ id: 'e2', tournament_id: 't2', name: 'Đôi nam', event_type: 'mens_doubles', status: 'open' });
   Object.assign(web.web_registrations[2], { tournament_id: 't2', event_id: 'e2', event_name: 'Đôi nam' });
   const webData = { tournaments: web.tournaments, events: web.events, web_registrations: web.web_registrations };
+  check('Hôm nay: chỉ ra trận nên nhập điểm trước và mở đúng trận đó', {}, async (page) => {
+    await page.evaluate(() => {
+      Object.assign(matches.find((m) => m.id === 'm3'), { scheduled_time: '2020-01-05T09:00', court_number: 4 });
+      goPage('dashboard');
+      renderToday();
+    });
+    assert.match(await page.innerText('.today-next'), /Việc nên làm bây giờ[^]*09:00[^]*sân 4 chưa có điểm/);
+    await page.getByRole('button', { name: 'Nhập điểm trận này' }).click();
+    await page.waitForSelector('#page-scores.active');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.dataset.id), 'm3');
+    await page.evaluate(() => { matches.forEach((m) => { m.scheduled_time = '2099-01-05T09:00'; }); goPage('dashboard'); renderToday(); });
+    assert.match(await page.innerText('.today-next'), /Trận sắp tới[^]*09:00/);
+    assert.ok(!/chưa có điểm/.test(await page.innerText('.today-next')));
+  });
+  check('nút lưu ghi rõ đội thắng khi đã đủ hai điểm', {}, async (page) => {
+    await openScores(page);
+    const button = page.locator('.mrow[data-id="m2"] [data-action="row-score"]');
+    const winner = await page.evaluate(() => getTeamName(matches.find((m) => m.id === 'm2').team_a_id));
+    assert.strictEqual(await button.innerText(), 'Bấm + để nhập điểm');
+    await page.fill('#sa-m2', '11');
+    assert.strictEqual(await button.innerText(), 'Lưu điểm');
+    await page.fill('#sb-m2', '7');
+    assert.strictEqual(await button.innerText(), `Lưu, ${winner} thắng 11–7`);
+    await page.evaluate(() => renderScores());
+    assert.strictEqual(await button.innerText(), `Lưu, ${winner} thắng 11–7`);
+    await page.fill('#sb-m2', '11');
+    assert.strictEqual(await button.innerText(), 'Lưu điểm');
+  });
+  check('Nhập điểm: khi xem tất cả, trận chưa có điểm đứng trước', {}, async (page) => {
+    await openScores(page);
+    await page.evaluate(() => matches.forEach((m) => { m.scheduled_time = m.status === 'completed' ? '2026-12-27T08:00' : '2026-12-27T09:00'; }));
+    await page.selectOption('#scores-filter', 'all');
+    const done = await page.$$eval('#scores-container .mrow', (rows) => rows.map((r) => r.classList.contains('done')));
+    assert.ok(done.includes(true));
+    assert.deepStrictEqual(done, done.slice().sort());
+  });
   check('Hôm nay đếm đơn website, kể cả của giải khác', { data: webData }, async (page) => {
     await page.evaluate(() => goPage('dashboard'));
     const todo = page.locator('.todo-list li', { hasText: 'đơn từ website chờ duyệt' });
     assert.match(await todo.textContent({ timeout: 2000 }), /3\s*đơn từ website chờ duyệt/);
-    await todo.getByRole('button', { name: 'Xem' }).click();
+    await todo.getByRole('button', { name: 'Duyệt đơn' }).click();
     await page.waitForSelector('#page-tournament.active');
     assert.strictEqual(await page.locator('.web-card').count(), 2);
     await page.evaluate(() => rejectWebReg('w0'));

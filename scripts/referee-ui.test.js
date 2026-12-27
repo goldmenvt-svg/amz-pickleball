@@ -80,8 +80,8 @@ check('trận 1 game: chấm, ký, gửi đủ thông tin', async ({ page, serve
   await start(page);
   assert.ok(!/Giang/.test(await text(page)), 'trận đã có kết quả không hiện');
   await toScore(page);
-  assert.match(await text(page), /1Bình\s*2An/, 'ô 1 đứng trước');
-  assert.ok(await page.isDisabled(act('game-done')));
+  assert.match(await text(page), /1\s*Bình\s*2\s*An/, 'ô 1 đứng trước');
+  assert.strictEqual(await page.locator(act('game-done')).count(), 0, 'chưa đủ điểm thì chưa có nút kết thúc');
   await points(page, 6, 4);
   assert.match(await text(page), /đổi sân/);
   await page.click(act('tick', '[data-field="to_a"][data-n="1"]'));
@@ -126,6 +126,49 @@ check('đánh đơn: không hỏi ô 1, ô 2', async ({ page }) => {
   await start(page);
   await toScore(page, 'm2');
   assert.strictEqual(await page.locator('.points').count(), 2);
+});
+check('trận tiếp theo của sân lên đầu, máy nhớ sân và điểm chạm', async ({ page, server }) => {
+  server.boards[CODE] = JSON.parse(JSON.stringify(server.boards[CODE]));
+  Object.assign(server.boards[CODE].matches, { m4: { ...MATCHES.m1, time: '2030-01-05T09:00', names_a: ['Phúc', 'Tài'] } });
+  await page.reload();
+  await start(page);
+  await page.click(act('court', '[data-court="3"]'));
+  assert.match(await page.innerText('.next'), /Trận tiếp theo ở sân 3[^]*Phúc - Tài[^]*Chấm trận này/);
+  assert.match(await page.innerText(act('court', '[data-court="3"]')), /2 trận/);
+  await page.fill('#ref-search', 'duc');
+  assert.strictEqual(await page.locator('.next').count(), 0, 'đang tìm thì chỉ liệt kê');
+  await page.fill('#ref-search', '');
+  await page.click('.next ' + act('match'));
+  await page.click(act('target', '[data-target="15"]'));
+  await page.click(act('setup-done'));
+  await page.click(act('cancel'));
+  await page.reload();
+  await page.waitForSelector('.next');
+  assert.strictEqual(await page.getAttribute(act('court', '[data-court="3"]'), 'aria-pressed'), 'true');
+  await page.click('.next ' + act('match'));
+  assert.strictEqual(await page.getAttribute(act('target', '[data-target="15"]'), 'aria-pressed'), 'true');
+});
+check('trang nhắc: còn 1 điểm, thắng game, và hoàn tác thao tác nào', async ({ page }) => {
+  await start(page);
+  await toScore(page);
+  assert.ok(await page.isDisabled(act('undo')));
+  await points(page, 10, 8);
+  assert.match(await page.innerText('.half.a .say'), /Còn 1 điểm/);
+  assert.strictEqual(await page.innerText('.half.b .say'), '');
+  assert.match(await page.innerText(act('undo')), /Hoàn tác: \+1 An, Bình/);
+  await points(page, 1, 0);
+  assert.match(await page.innerText('.half.a .say'), /Thắng game/);
+  assert.match(await page.innerText(act('game-done')), /Kết thúc game 11–8/);
+  await page.click(act('undo'));
+  assert.strictEqual(await page.locator(act('game-done')).count(), 0);
+});
+check('time-out: mỗi lần bấm đánh dấu một ô, đủ rồi bấm nữa thì về 0', async ({ page }) => {
+  await start(page);
+  await toScore(page);
+  const used = () => page.locator('[data-focus="to_a"] .dot.on').count();
+  for (const want of [1, 2, 3, 0]) { await page.click('[data-focus="to_a"]'); assert.strictEqual(await used(), want); }
+  await page.click(act('undo'));
+  assert.strictEqual(await used(), 3);
 });
 check('hoàn tác, bớt điểm, và không âm', async ({ page }) => {
   await start(page);
@@ -222,6 +265,7 @@ check('tên lạ không chạy thành mã', async ({ page, server }) => {
   await points(page, 10, 10);
   await points(page, 3, 3);
   await fits('chấm điểm');
+  assert.deepStrictEqual(await page.$$eval('.player', (all) => all.filter((p) => { const r = p.getBoundingClientRect(), t = p.closest('.tap').getBoundingClientRect(); return r.top < t.top || r.bottom > t.bottom || p.scrollWidth > p.clientWidth + 1; }).map((p) => p.innerText)), [], 'tên bị cắt');
   if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `ref-${width}.png`), fullPage: true });
 }, width));
 

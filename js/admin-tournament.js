@@ -66,8 +66,8 @@ var TourUI = {
 // ---- Tournament cards ----
 function progressHTML(progress) {
   if (!progress.total) return '<span class="tour-progress-text">Chưa có trận nào</span>';
-  var percent = Math.round(progress.done / progress.total * 100);
-  return '<span class="tour-progress"><span class="tour-bar" role="progressbar" aria-label="Tiến độ trận đấu" aria-valuemin="0" aria-valuenow="' + progress.done + '" aria-valuemax="' + progress.total + '">' +
+  var percent = Math.round(progress.done / progress.total * 100), parts = progress.total <= 16 ? ' style="--n:' + progress.total + '"' : '';
+  return '<span class="tour-progress"><span class="tour-bar" role="progressbar" aria-label="Tiến độ trận đấu" aria-valuemin="0" aria-valuenow="' + progress.done + '" aria-valuemax="' + progress.total + '"' + parts + '>' +
     '<span style="width:' + percent + '%"></span></span><span class="tour-progress-text">' + progress.done + '/' + progress.total + ' trận đã xong</span></span>';
 }
 
@@ -131,22 +131,26 @@ function openTournamentPage(tId, evId, tab) {
   window.scrollTo(0, 0);
 }
 
+// Editing and deleting stay one tap away, so nobody deletes a tournament while reaching for something else.
+function tourMenuHTML(label, actions) {
+  return '<details class="tour-menu"><summary class="btn btn-outline btn-round" aria-label="' + label + '"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3.6" d="M5 12h.01M12 12h.01M19 12h.01"/></svg></summary><div>' + actions + '</div></details>';
+}
+
 function tourHeadHTML(t, ev) {
-  var html = '<button type="button" class="btn btn-outline tour-back" data-action="back">← Tất cả giải</button>' +
-    '<div class="tour-title"><div><h1 id="tour-name" tabindex="-1">' + esc(t.name) + '</h1><p class="tour-meta"><span class="badge ' + tournamentStatusClass(t.status) + '">' + esc(tournamentStatusName(t.status)) + '</span> ' +
+  var html = '<div class="tour-band"><div class="tour-title"><button type="button" class="btn btn-outline btn-round tour-back" data-action="back" aria-label="Tất cả giải"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 6l-6 6 6 6"/></svg></button><div><h1 id="tour-name" tabindex="-1">' + esc(t.name) + '</h1><p class="tour-meta"><span class="badge ' + tournamentStatusClass(t.status) + '">' + esc(tournamentStatusName(t.status)) + '</span> ' +
     esc(tournamentDates(t)) + ' · ' + esc(t.court_count || '?') + ' sân' + (t.venue ? ' · ' + esc(t.venue) : '') + '</p></div>' +
-    '<div class="tour-actions"><button type="button" class="btn btn-outline" data-action="edit-tournament">Sửa giải</button>' +
-    '<button type="button" class="btn btn-outline tour-danger" data-action="delete-tournament">Xóa giải</button></div></div>';
-  if (!ev) return html;
+    tourMenuHTML('Sửa hoặc xóa giải', '<button type="button" class="btn btn-outline" data-action="edit-tournament">Sửa giải</button>' +
+    '<button type="button" class="btn btn-outline tour-danger" data-action="delete-tournament">Xóa giải</button>') + '</div>';
+  if (!ev) return html + '</div>';
   html += '<div class="tour-events" role="group" aria-label="Nội dung thi đấu">' + eventsOfTournament(t.id).map(function(e) {
     return '<button type="button" class="tour-chip" data-action="event" data-id="' + esc(e.id) + '" aria-pressed="' + (e.id === ev.id) + '">' + esc(e.name) + ' <span>' + TourUI.activeRegs(e.id).length + ' đội</span></button>';
-  }).join('') + '<button type="button" class="tour-chip tour-chip-add" data-action="new-event">+ Thêm nội dung</button></div>';
+  }).join('') + '<button type="button" class="tour-chip tour-chip-add" data-action="new-event">+ Thêm nội dung</button></div></div>';
   var groupCount = groups.filter(function(g) { return g.event_id === ev.id; }).length;
   html += '<div class="tour-summary"><div><strong>' + esc(formatSummary(getEventSettings(ev), TourUI.teamCount(ev.id), groupCount)) + '</strong>' +
     '<div class="tour-meta">' + esc(eventTypeName(ev.event_type)) + ' · ' + esc(statusLabel(ev.status)) + (ev.max_players ? ' · Tối đa ' + esc(ev.max_players) + ' đội' : '') + '</div>' +
     progressHTML(matchProgress(matches.filter(function(m) { return m.event_id === ev.id; }))) + '</div>' +
-    '<div class="tour-actions"><button type="button" class="btn btn-outline" data-action="edit-event">Sửa nội dung</button>' +
-    '<button type="button" class="btn btn-outline tour-danger" data-action="delete-event">Xóa nội dung</button></div></div>';
+    tourMenuHTML('Sửa hoặc xóa nội dung', '<button type="button" class="btn btn-outline" data-action="edit-event">Sửa nội dung</button>' +
+    '<button type="button" class="btn btn-outline tour-danger" data-action="delete-event">Xóa nội dung</button>') + '</div>';
   html += '<div id="tour-referee">' + RefereeUI.html(t.id) + '</div>';
   function tabButton(id, label) {
     var on = TourUI.state.tab === id;
@@ -750,4 +754,15 @@ document.addEventListener('keydown', function(e) {
     var first = document.querySelector('#team-list-' + el.dataset.slot + ' .pick-option');
     if (first && !first.disabled) first.click();
   }
+});
+
+// An open menu closes on a tap elsewhere or on Escape.
+document.addEventListener('click', function(e) {
+  document.querySelectorAll('.tour-menu[open]').forEach(function(menu) { if (!menu.querySelector('summary').contains(e.target)) menu.open = false; });
+});
+document.addEventListener('keydown', function(e) {
+  var menu = e.key === 'Escape' && document.querySelector('.tour-menu[open]');
+  if (!menu) return;
+  menu.open = false;
+  menu.querySelector('summary').focus();
 });

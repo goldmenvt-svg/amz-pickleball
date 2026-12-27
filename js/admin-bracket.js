@@ -3,7 +3,7 @@
 
 /* global document, confirm, _fsdb, loadAll, players, registrations, readPlayerFile, getPlayerNameById, pairMemberResolver, parseGroupList, matchGroupList, TourUI, groups:writable, matches:writable, events, esc, toast, showToastError, showLoading, openModal, closeModal, getOpenModal, refreshTournamentPage, matchCardHTML,
    getTeamName, getTeamElo, getTeamClubs, getConfirmedTeamsForDraw, isDoublesEvent, roundLabelVi, drawEntriesKey, bracketRevision, newDocId, savedDoc, commitDraw, reloadAfterRemoteChange,
-   generateKnockout, resetBracket, submitScore, scoreSideHTML, rememberScoreDraft, _scoreDrafts,
+   generateKnockout, resetBracket, submitScore, scoreSideHTML, rememberScoreDraft, showSaveLabel, _scoreDrafts,
    getEventSettings, MAX_GROUPS, suggestGroupCount, validateGroupCount, validateDraw, countDrawMatches, groupSizes, groupSizesText, advancingRanks, newDrawSeed, planDraw, listClubConflicts, previewGroupKnockout,
    draftList, swapDrawTeams, placeDrawTeam, checkDraft, buildDrawSave, calcGroupStandings, knockoutTree, byeTeamId, checkKnockoutSlots, changeKnockoutSlot, suggestKnockoutSlots, defaultKnockoutSlots,
    knockoutSourceOptions, knockoutSourceLabel, parseKnockoutSource, commitKnockoutSlots, matchState, matchGames, foldVietnamese, matchHit, eventWaitingForKnockout, knockoutHintHTML */
@@ -584,6 +584,7 @@ function openScoreModal(matchId) {
     return '<div class="score-line"><strong>' + esc(getTeamName(side[1])) + '</strong>' + scoreSideHTML(side[0] + m.id, getTeamName(side[1]), side[2]) + '</div>';
   }).join('');
   document.getElementById('score-save').dataset.id = m.id;
+  showSaveLabel(m.id);
   openModal('modal-score');
 }
 
