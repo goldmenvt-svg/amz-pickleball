@@ -662,6 +662,154 @@ function checkDraft(draft, teams) {
   return { ok: true, reason: 'ok', missing: [] };
 }
 
+// ---- The organiser's own group list ----
+// Reads a table of cells (Excel, CSV or pasted text) written like the club's posters:
+//   "BẢNG A - Sân 3", then "A1 An - Bình"; or one column per group; or the columns Bảng, Sân, VĐV 1, VĐV 2.
+// Returns {groups: [{letter, court, teams: [{code, names}]}], problems, notes, ignored}.
+function parseGroupList(table, doubles) {
+  var byLetter = {}, coded = [], loose = [], ignored = [], problems = [], notes = [];
+  var pending = [], columns = {}, current = null, courtColumn = -1, open = null;
+  function group(letter) { return byLetter[letter] = byLetter[letter] || { letter: letter, court: null, teams: [] }; }
+  function add(text, code, letter) {
+    var raw = text.replace(/^[\s.:)|–—-]+|[\s|]+$/g, '').replace(/^\d+[.)]\s*/, '');
+    if (!raw) return;
+    var target = code || pending.shift() || null;
+    var place = target ? target.charAt(0) : letter;
+    if (!place) { ignored.push(raw); return; }
+    var entry = { code: target, letter: place, text: raw };
+    (target ? coded : loose).push(entry);
+    open = /[-–—/&+]$/.test(raw) ? entry : null;
+  }
+  // "A1 An - Bình B1 Em - Giang" holds two teams; a code without a name waits for the next name.
+  function readCodes(text, letter) {
+    var parts = text.split(/(?:^|[\s|,;(])([A-P])\s?(\d{1,2})(?=$|[\s.:)|–—-])/);
+    if (parts[0].trim()) {
+      if (open) { open.text += ' ' + parts[0].trim(); open = null; }
+      else add(parts[0], null, letter);
+    }
+    for (var i = 1; i < parts.length; i += 3) {
+      var code = parts[i] + Number(parts[i + 1]);
+      if (parts[i + 2].trim()) add(parts[i + 2], code); else pending.push(code);
+    }
+  }
+  // Group headings are found without accents, then cut out of the text.
+  function takeHeadings(text) {
+    var folded = foldVietnamese(text), found = [], rest = '', from = 0, match;
+    if (folded.length !== text.length) return { found: found, rest: text };
+    var heading = /(^|[^a-z])bang\s*([a-p])(?![a-z0-9])(?:[^0-9a-z]*san\s*(?:so\s*)?(\d{1,2}))?/g;
+    while ((match = heading.exec(folded))) {
+      found.push({ letter: match[2].toUpperCase(), court: match[3] ? Number(match[3]) : null });
+      rest += text.slice(from, match.index + match[1].length) + ' ';
+      from = match.index + match[0].length;
+    }
+    return { found: found, rest: rest + text.slice(from) };
+  }
+
+  (table || []).forEach(function(cells) {
+    var row = cells.map(function(c) { return String(c == null ? '' : c).normalize('NFC').replace(/\s+/g, ' ').trim(); });
+    var filled = row.filter(Boolean);
+    if (!filled.length) return;
+    var headCourt = row.findIndex(function(c) { return foldVietnamese(c) === 'san'; });
+    if (headCourt >= 0) { courtColumn = headCourt; return; }
+    var headings = row.map(takeHeadings);
+    var found = headings.reduce(function(all, x) { return all.concat(x.found); }, []);
+    found.forEach(function(x) { var g = group(x.letter); if (x.court) g.court = x.court; });
+    if (found.length) {
+      open = null;
+      columns = {};
+      current = found.length === 1 ? found[0].letter : null;
+      if (found.length > 1) headings.forEach(function(x, c) { if (x.found.length === 1) columns[c] = x.found[0].letter; });
+    }
+    var rowLetter = null, half = null;
+    headings.forEach(function(x, c) {
+      var text = x.rest.trim();
+      if (!text || (x.found.length && !/[a-zà-ỹđ0-9]/i.test(text))) return;
+      if (filled.length > 1 && !rowLetter && /^[A-P]$/i.test(text)) { rowLetter = text.toUpperCase(); group(rowLetter); return; }
+      var court = /^(?:s[âa]n\s*)?(\d{1,2})$/i.exec(text);
+      if (court) {
+        var owner = rowLetter || current;
+        if (owner && (c === courtColumn || /^s/i.test(text))) group(owner).court = Number(court[1]);
+        return;
+      }
+      var column = Object.keys(columns).map(Number).filter(function(k) { return k <= c; }).pop();
+      var letter = rowLetter || (column === undefined ? current : columns[column]);
+      // Two cells with one name each make a team.
+      if (doubles && filled.length > 1 && (letter || pending.length) && !open && !splitPairName(text) && !/[-–—/&+]$/.test(text) && !/(?:^|\s)[A-P]\s?\d{1,2}(?:$|[\s.:)])/.test(text)) {
+        if (half) { add(half + ' - ' + text, null, letter); half = null; } else half = text;
+        return;
+      }
+      readCodes(text, letter);
+    });
+    if (half) add(half, null, rowLetter || current);
+  });
+
+  // With codes in the list, a line without one is a title or a slogan.
+  if (coded.length) { ignored = ignored.concat(loose.map(function(e) { return e.text; })); loose = []; }
+  coded.concat(loose).forEach(function(e) {
+    var names = doubles ? splitPairName(e.text) : [e.text];
+    if (!e.code && (!names || /[!?]/.test(e.text))) { ignored.push(e.text); return; }
+    var g = group(e.letter);
+    var code = e.code || e.letter + (g.teams.length + 1);
+    if (!names) problems.push(code + ': "' + e.text + '" chưa đủ hai tên.');
+    g.teams.push({ code: code, names: names || [e.text] });
+  });
+  pending.forEach(function(code) { problems.push(code + ' chưa có tên.'); });
+
+  var groups = Object.keys(byLetter).sort().map(function(k) { return byLetter[k]; });
+  if (!coded.length && !loose.length) return { groups: [], problems: ['Không tìm thấy bảng nào. Mỗi bảng cần một dòng "Bảng A", bên dưới là tên các đội.'], notes: [], ignored: ignored };
+  var codeOf = {}, courts = {};
+  groups.forEach(function(g, i) {
+    var letter = String.fromCharCode(65 + i);
+    if (g.letter !== letter && !byLetter[letter]) problems.push('Thiếu bảng ' + letter + '.');
+    g.teams.sort(function(a, b) { return a.code.slice(1) - b.code.slice(1); });
+    var numbers = g.teams.map(function(t) { return Number(t.code.slice(1)); });
+    for (var n = 1; n <= Math.max.apply(null, [0].concat(numbers)); n++) {
+      var times = numbers.filter(function(x) { return x === n; }).length;
+      if (!times && pending.indexOf(g.letter + n) < 0) problems.push('Thiếu ' + g.letter + n + '.');
+      if (times > 1) problems.push(g.letter + n + ' xuất hiện ' + times + ' lần.');
+    }
+    if (g.teams.length < 2) problems.push('Bảng ' + g.letter + ' cần ít nhất 2 đội.');
+    g.teams.forEach(function(t) {
+      var key = teamNamesKey(t.names, true);
+      if (codeOf[key]) problems.push(codeOf[key] + ' và ' + t.code + ' là cùng một đội.');
+      codeOf[key] = t.code;
+    });
+    if (g.court) (courts[g.court] = courts[g.court] || []).push(g.letter);
+  });
+  Object.keys(courts).forEach(function(court) {
+    if (courts[court].length > 1) notes.push('Bảng ' + courts[court].join(' và ') + ' cùng ở sân ' + court + '.');
+  });
+  var total = groups.reduce(function(sum, g) { return sum + g.teams.length * (g.teams.length - 1) / 2; }, 0);
+  if (total > MAX_DRAW_MATCHES) problems.push('Quá nhiều trận (' + total + '). Hãy chia nhiều bảng hơn.');
+  return { groups: groups, problems: problems, notes: notes, ignored: ignored };
+}
+
+// Two names in any order; the "(2)" given to namesakes does not count.
+function teamNamesKey(names, exact) {
+  return names.map(function(name) {
+    var clean = String(name || '').normalize('NFC').trim().replace(/\s+/g, ' ').replace(/ \(\d+\)$/, '').toLowerCase();
+    return exact ? clean : foldVietnamese(clean);
+  }).sort().join('|');
+}
+
+// Finds the registered team of every listed team: same names first, then the same names without accents.
+// regs: [{id, names}]. Returns {teamIds: [[id | null]] in the order of the list, leftover: [id]}.
+function matchGroupList(listGroups, regs) {
+  var left = regs.slice(), teamIds = listGroups.map(function(g) { return g.teams.map(function() { return null; }); });
+  [true, false].forEach(function(exact) {
+    listGroups.forEach(function(g, gi) {
+      g.teams.forEach(function(t, ti) {
+        if (teamIds[gi][ti]) return;
+        var same = left.filter(function(r) { return teamNamesKey(r.names, exact) === teamNamesKey(t.names, exact); });
+        if (!same.length || (!exact && same.length > 1)) return;
+        teamIds[gi][ti] = same[0].id;
+        left.splice(left.indexOf(same[0]), 1);
+      });
+    });
+  });
+  return { teamIds: teamIds, leftover: left.map(function(r) { return r.id; }) };
+}
+
 // ---- Documents to save ----
 // newId(collection) returns a fresh document id.
 function buildKnockoutSave(plannedMatches, opts) {
@@ -715,7 +863,7 @@ function buildDrawSave(draft, opts) {
         id: opts.newId('matches'),
         data: {
           event_id: opts.eventId, group_id: groupId, round_type: 'group', round: rr.round, match_number: rr.match_number,
-          team_a_id: rr.a, team_b_id: rr.b, court_number: null, scheduled_time: null,
+          team_a_id: rr.a, team_b_id: rr.b, court_number: g.court || null, scheduled_time: null,
           score_a: null, score_b: null, winner_id: null, status: 'scheduled', bracket_revision: opts.revision
         }
       });
@@ -1129,6 +1277,116 @@ function filterMatches(matches, mode) {
     if (mode === 'pending') return matchState(match) !== 'done';
     return true;
   });
+}
+
+// ---- Automatic schedule ----
+function minutesOf(time) {
+  var p = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(time || '');
+  return p ? Date.UTC(+p[1], p[2] - 1, +p[3], +p[4], +p[5]) / 60000 : null;
+}
+function timeOfMinutes(minutes) { return new Date(minutes * 60000).toISOString().substring(0, 16); }
+
+// Gives every match of the list a time and a court.
+// opts: start 'YYYY-MM-DDTHH:MM', minutes per match, courts [number], keepCourts (use the court already set),
+//   oneCourt (a group never leaves its court), playersOf {teamId: [playerId]},
+//   fixed: matches of the same event that keep their time, busy: [{time, court, players}] of other events.
+// Knockout matches wait for the whole group stage and for the matches that feed them.
+// Returns {ok, times: {matchId: {time, court}}, end, backToBack} or {ok: false, reason}.
+function planSchedule(list, opts) {
+  var start = minutesOf(opts.start), length = Number(opts.minutes);
+  if (!list.length) return { ok: false, reason: 'Không có trận nào cần xếp.' };
+  if (start === null) return { ok: false, reason: 'Hãy nhập giờ bắt đầu.' };
+  if (!Number.isInteger(length) || length < 5 || length > 180) return { ok: false, reason: 'Số phút mỗi trận phải từ 5 đến 180.' };
+  if (!opts.courts.length) return { ok: false, reason: 'Hãy chọn ít nhất 1 sân.' };
+  var fixed = opts.fixed || [];
+  function playersOf(m) { return (opts.playersOf[m.team_a_id] || []).concat(opts.playersOf[m.team_b_id] || []); }
+  var busy = (opts.busy || []).concat(fixed.map(function(m) { return { time: m.scheduled_time, court: Number(m.court_number) || null, players: playersOf(m) }; }))
+    .map(function(b) { return { at: minutesOf(b.time), court: b.court, players: b.players }; }).filter(function(b) { return b.at !== null; });
+  var courtsOf = scheduleCourts(list, opts);
+  var items = list.map(function(m, i) {
+    var group = m.round_type === 'group';
+    return {
+      id: m.id, group: group, order: i, players: playersOf(m), courts: courtsOf[group ? m.group_id : m.id] || opts.courts,
+      rank: group ? Object.keys(courtsOf).indexOf(m.group_id) : m.round_index || 0,
+      feeders: list.concat(fixed).filter(function(f) { return f.next_match_id === m.id || f.loser_next_match_id === m.id; }).map(function(f) { return f.id; })
+    };
+  });
+  var ends = {}, groupEnd = start;
+  fixed.forEach(function(m) {
+    var at = minutesOf(m.scheduled_time);
+    if (at === null) return;
+    ends[m.id] = at + length;
+    if (m.round_type === 'group') groupEnd = Math.max(groupEnd, at + length);
+  });
+
+  // Same rule, different first match each time: keep the shortest day, then the fewest teams playing twice in a row.
+  var best = null;
+  for (var turn = 0; turn < 24; turn++) {
+    var result = fillSchedule(items, { start: start, length: length, courts: opts.courts, busy: busy, ends: ends, groupEnd: groupEnd, turn: turn });
+    if (!best || result.end < best.end || (result.end === best.end && result.backToBack < best.backToBack)) best = result;
+  }
+  return { ok: true, times: best.times, end: timeOfMinutes(best.end), backToBack: best.backToBack };
+}
+
+// {groupId: [court]} in group order, and {matchId: [court]} for knockout matches that already have one.
+function scheduleCourts(list, opts) {
+  var out = {}, load = {}, sizes = {};
+  function set(m) { return opts.keepCourts && opts.courts.indexOf(Number(m.court_number)) >= 0 ? Number(m.court_number) : null; }
+  opts.courts.forEach(function(c) { load[c] = 0; });
+  list.forEach(function(m) {
+    var court = set(m);
+    if (m.round_type !== 'group') { if (court) out[m.id] = [court]; return; }
+    out[m.group_id] = out[m.group_id] || [];
+    sizes[m.group_id] = (sizes[m.group_id] || 0) + 1;
+    if (court && out[m.group_id].indexOf(court) < 0) out[m.group_id].push(court);
+  });
+  Object.keys(sizes).forEach(function(g) { out[g].forEach(function(c) { load[c] += sizes[g] / out[g].length; }); });
+  var open = Object.keys(sizes).filter(function(g) { return !out[g].length; });
+  open.forEach(function(g) {
+    var court = opts.courts.slice().sort(function(a, b) { return load[a] - load[b] || opts.courts.indexOf(a) - opts.courts.indexOf(b); })[0];
+    out[g].push(court);
+    load[court] += sizes[g];
+  });
+  // Courts nobody uses help the groups in turn.
+  if (!opts.oneCourt && open.length) {
+    opts.courts.filter(function(c) { return !load[c]; }).forEach(function(c, i) { out[open[i % open.length]].push(c); });
+  }
+  return out;
+}
+
+function fillSchedule(items, o) {
+  var left = items.slice(), times = {}, ends = Object.assign({}, o.ends), groupEnd = o.groupEnd, last = {}, end = o.start, backToBack = 0;
+  for (var at = o.start; left.length; at += o.length) {
+    var playing = [], blocked = [];
+    o.busy.forEach(function(b) {
+      if (b.at >= at + o.length || b.at + o.length <= at) return;
+      if (b.court) blocked.push(b.court);
+      playing = playing.concat(b.players);
+    });
+    o.courts.forEach(function(court) {
+      if (blocked.indexOf(court) >= 0) return;
+      var pick = null, pickScore = null;
+      left.forEach(function(m) {
+        if (m.courts.indexOf(court) < 0 || m.players.some(function(p) { return playing.indexOf(p) >= 0; })) return;
+        if (!m.group && (at < groupEnd || left.some(function(x) { return x.group; }))) return;
+        if (m.feeders.some(function(f) { return ends[f] > at || left.some(function(x) { return x.id === f; }); })) return;
+        // The group whose turn it is, then the players who rested longest.
+        var rest = m.players.reduce(function(min, p) { return Math.min(min, last[p] === undefined ? Infinity : at - last[p]); }, Infinity);
+        var score = [m.rank, rest <= 0 ? 1 : 0, -Math.min(rest, 9999), (m.order + o.turn * 7) % (o.turn ? items.length : Infinity)];
+        for (var i = 0; pickScore && i < 4 && score[i] === pickScore[i]; i++);
+        if (!pickScore || score[i] < pickScore[i]) { pick = m; pickScore = score; }
+      });
+      if (!pick) return;
+      left.splice(left.indexOf(pick), 1);
+      times[pick.id] = { time: timeOfMinutes(at), court: court };
+      if (pickScore[1]) backToBack++;
+      ends[pick.id] = end = at + o.length;
+      if (pick.group) groupEnd = Math.max(groupEnd, end);
+      playing = playing.concat(pick.players);
+      pick.players.forEach(function(p) { last[p] = end; });
+    });
+  }
+  return { times: times, end: end, backToBack: backToBack };
 }
 
 function sortByTime(matches) {

@@ -110,7 +110,7 @@ function renderOrphans() {
 
 // A request from the website. With `lostEvent` (the name of a deleted event) it can only be rejected.
 function webCardHTML(w, lostEvent) {
-  return '<div class="web-card">' + webRegPhotoHtml(w.player_photo, 'Ảnh ' + (w.player_name || 'VĐV')) + (w.partner_photo ? webRegPhotoHtml(w.partner_photo, 'Ảnh ' + (w.partner_name || 'đồng đội')) : '') + '<div class="web-info"><strong>' + esc(w.player_name) + (w.partner_name ? ' / ' + esc(w.partner_name) : '') + '</strong>' +
+  return '<div class="web-card">' + webRegPhotoHtml(w.player_photo, 'Ảnh ' + (w.player_name || 'VĐV')) + (w.partner_photo ? webRegPhotoHtml(w.partner_photo, 'Ảnh ' + (w.partner_name || 'đồng đội')) : '') + '<div class="web-info"><strong>' + esc(w.player_name) + (w.partner_name ? ' - ' + esc(w.partner_name) : '') + '</strong>' +
     '<div class="tour-meta">' + esc([lostEvent, w.player_phone, w.player_email, w.level ? 'Trình ' + w.level : '', w.created_at ? 'Gửi ' + formatDateDMY(String(w.created_at).substring(0, 10)) : '', w.note].filter(Boolean).join(' · ')) + '</div></div>' +
     '<div class="tour-actions">' + (lostEvent === undefined ? '<button type="button" class="btn btn-primary" data-action="web-approve" data-id="' + esc(w.id) + '">Duyệt</button>' : '') +
     '<button type="button" class="btn btn-outline" data-action="web-reject" data-id="' + esc(w.id) + '">Từ chối</button></div></div>';

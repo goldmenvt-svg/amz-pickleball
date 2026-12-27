@@ -4,13 +4,14 @@
 /* global document, setTimeout, clearTimeout, TourUI, tournaments, events, groups, matches, registrations, currentTournamentId:writable, _fsdb, _scoreDrafts, esc, toast, showToastError,
    getTeamName, waitingTeamLabel, roundLabelVi, formatDateDMY, eventsOfTournament, activeTournament, eventWaitingForKnockout, findScheduleConflicts, reloadAfterRemoteChange,
    scoreSideHTML, rememberScoreDraft, submitScore, matchHit, foundText, groupTableHTML, knockoutHTML, focusSelectors, restoreFocus, refreshTournamentPage,
-   getEventSettings, advancingRanks, matchState, MATCH_STATE_LABELS, matchSections, filterMatches, sortByTime, timeInputMode, scheduledTime, eventPodium */
+   showLoading, planSchedule, minutesOf, timeOfMinutes, getEventSettings, advancingRanks, matchState, MATCH_STATE_LABELS, matchSections, filterMatches, sortByTime, timeInputMode, scheduledTime, eventPodium */
 
 var MATCH_FILTERS = [['all', 'Tất cả'], ['pending', 'Chưa đấu'], ['done', 'Đã xong']];
 var SCHEDULE_FIELDS = { court: { column: 'court_number', label: 'sân' }, time: { column: 'scheduled_time', label: 'giờ' } };
 
 var MatchesUI = {
   filters: {},  // eventId -> 'all' | 'pending' | 'done'
+  auto: {},     // eventId -> { open, start, minutes, courts, keepCourts, oneCourt, redo } of the automatic schedule
   queries: {},  // eventId -> name being searched
   saving: {},   // matchId + '|' + field -> { value, slow }
   errors: {},   // matchId + '|' + field -> { value, text }; no value when what was typed cannot be read
@@ -36,7 +37,7 @@ var MatchesUI = {
         return matchRowHTML(m, Object.assign({ isHit: matchHit(m, query) }, options));
       }).join('') + '</section>';
     }).join('');
-    return (eventWaitingForKnockout([ev.id]) ? knockoutHintHTML(ev, 'Vòng bảng đã xong.') : '') +
+    return (eventWaitingForKnockout([ev.id]) ? knockoutHintHTML(ev, 'Vòng bảng đã xong.') : '') + autoScheduleHTML(ev, list) +
       '<section class="card tour-block"><p class="tour-meta">Chọn sân hoặc giờ là tự lưu.</p><div class="bracket-tools"><div class="tour-events" role="group" aria-label="Lọc trận">' + MATCH_FILTERS.map(function(f) {
         return '<button type="button" class="tour-chip" data-action="match-filter" data-filter="' + f[0] + '" aria-pressed="' + (f[0] === mode) + '">' + f[1] + ' <span>' + filterMatches(list, f[0]).length + '</span></button>';
       }).join('') + '</div><div class="bracket-search"><label class="visually-hidden" for="match-search">Tìm tên VĐV trong các trận</label>' +
@@ -133,7 +134,7 @@ function scheduleNoteHTML(match, conflicts) {
   function names(ids) {
     return ids.map(function(id) {
       var other = matches.find(function(m) { return m.id === id; });
-      return [other.team_a_id, other.team_b_id].map(function(t) { return t ? getTeamName(t) : 'Chờ đội'; }).join(' – ');
+      return [other.team_a_id, other.team_b_id].map(function(t) { return t ? getTeamName(t) : 'Chờ đội'; }).join(' gặp ');
     }).join('; ');
   }
   var clash = conflicts[match.id], at = (match.scheduled_time || '').substring(11, 16);
@@ -208,6 +209,140 @@ function saveSchedule(input) {
   return writeSchedule(input.dataset.id, field, field === 'court' ? Number(input.value) || null : readTime(input));
 }
 
+// ---- Automatic schedule ----
+function autoOptions(ev) {
+  var o = MatchesUI.auto[ev.id], tournament = matchTournament({ event_id: ev.id }), courts = [];
+  if (o) {
+    if (o.start === null) o.start = autoStart(ev, tournament, o.minutes);
+    return o;
+  }
+  for (var c = 1; c <= (parseInt(tournament.court_count, 10) || 8); c++) courts.push(c);
+  return MatchesUI.auto[ev.id] = {
+    open: false, start: autoStart(ev, tournament, 15), minutes: 15, allCourts: courts, courts: courts.slice(),
+    keepCourts: true, oneCourt: groups.filter(function(g) { return g.event_id === ev.id; }).length > 1, redo: false
+  };
+}
+
+// Right after the last match that already has a time, else 8:00 on the first day.
+function autoStart(ev, tournament, minutes) {
+  var last = matches.filter(function(m) { return m.event_id === ev.id && m.scheduled_time; }).map(function(m) { return m.scheduled_time; }).sort().pop();
+  return last ? timeOfMinutes(minutesOf(last) + minutes) : tournament.start_date ? tournament.start_date + 'T08:00' : '';
+}
+
+// The matches to place, and what the plan gives them. Works from the data on screen each time, so a preview is never stale.
+function autoSchedule(ev, change) {
+  var o = Object.assign({}, autoOptions(ev), change), playersOf = {};
+  var open = matches.filter(function(m) { return m.event_id === ev.id && matchState(m) !== 'done'; });
+  var order = {};
+  groups.forEach(function(g) { order[g.id] = g.group_order; });
+  var list = open.filter(function(m) { return o.redo || !m.scheduled_time; }).sort(function(a, b) {
+    return (order[a.group_id] || 99) - (order[b.group_id] || 99) || (a.round_index || a.round || 0) - (b.round_index || b.round || 0) ||
+      (a.bracket_pos || a.match_number || 0) - (b.bracket_pos || b.match_number || 0) || a.id.localeCompare(b.id);
+  });
+  registrations.forEach(function(r) { playersOf[r.id] = [r.player_1_id, r.player_2_id].filter(Boolean); });
+  var busy = matches.filter(function(m) { return m.event_id !== ev.id && m.scheduled_time && matchState(m) !== 'done'; }).map(function(m) {
+    return { time: m.scheduled_time, court: Number(m.court_number) || null, players: (playersOf[m.team_a_id] || []).concat(playersOf[m.team_b_id] || []) };
+  });
+  return {
+    list: list, timed: open.filter(function(m) { return m.scheduled_time; }).length,
+    plan: planSchedule(list, {
+      start: o.start, minutes: o.minutes, courts: o.courts, keepCourts: o.keepCourts, oneCourt: o.oneCourt, playersOf: playersOf, busy: busy,
+      fixed: open.filter(function(m) { return list.indexOf(m) < 0; })
+    })
+  };
+}
+
+function autoScheduleHTML(ev, all) {
+  if (all.every(function(m) { return matchState(m) === 'done'; })) return '';
+  var o = autoOptions(ev);
+  var html = '<section class="card tour-block" id="auto-schedule"><div class="tour-block-head"><div><h2>Tự xếp lịch</h2><p class="tour-meta">Trang tự chia giờ và sân, tránh trùng sân và trùng người.</p></div>' +
+    '<button type="button" class="btn btn-outline" data-action="auto-open" aria-expanded="' + o.open + '">' + (o.open ? 'Đóng' : 'Xếp lịch giúp tôi') + '</button></div>';
+  if (!o.open) return html + '</section>';
+  var auto = autoSchedule(ev), plan = auto.plan, field = timeInputMode({ scheduled_time: o.start }, matchTournament({ event_id: ev.id }));
+  function check(name, label) {
+    return '<label class="auto-check"><input type="checkbox" data-auto="' + name + '"' + (o[name] ? ' checked' : '') + '> ' + label + '</label>';
+  }
+  html += '<div class="auto-fields"><div class="form-group"><label class="form-label" for="auto-start">Giờ bắt đầu</label><input class="form-input" id="auto-start" data-auto="start" type="' + field.type + '" data-date="' + esc(field.date) + '" value="' + esc(field.value) + '"></div>' +
+    '<div class="form-group"><label class="form-label" for="auto-minutes">Số phút mỗi trận</label><input class="form-input" id="auto-minutes" data-auto="minutes" type="number" inputmode="numeric" min="5" max="180" value="' + esc(o.minutes) + '"></div></div>' +
+    '<fieldset class="court-picks"><legend class="form-label">Sân được dùng</legend>' + o.allCourts.map(function(c) {
+      return '<label class="court-pick"><input type="checkbox" data-auto="court" value="' + c + '"' + (o.courts.indexOf(c) >= 0 ? ' checked' : '') + '> Sân ' + c + '</label>';
+    }).join('') + '</fieldset>' +
+    (all.some(function(m) { return m.court_number && matchState(m) !== 'done'; }) ? check('keepCourts', 'Giữ sân đã chọn sẵn') : '') +
+    (all.some(function(m) { return m.round_type === 'group'; }) ? check('oneCourt', 'Mỗi bảng chỉ đánh ở một sân') : '') +
+    (auto.timed ? check('redo', 'Xếp lại cả ' + auto.timed + ' trận đã có giờ') : '');
+  if (!plan.ok) return html + '<p class="hint-box tour-warn" role="alert">' + esc(plan.reason) + '</p></section>';
+  var rows = {}, courts = [], first = null;
+  auto.list.forEach(function(m) {
+    var at = plan.times[m.id];
+    if (courts.indexOf(at.court) < 0) courts.push(at.court);
+    if (!first || at.time < first) first = at.time;
+    (rows[at.time] = rows[at.time] || {})[at.court] = m;
+  });
+  courts.sort(function(a, b) { return a - b; });
+  function clock(time) { return (time.substring(0, 10) === first.substring(0, 10) ? '' : formatDateDMY(time.substring(0, 10)) + ' ') + time.substring(11, 16); }
+  var freed = o.keepCourts && auto.list.some(function(m) { return m.court_number; }) ? autoSchedule(ev, { keepCourts: false }).plan.end : plan.end;
+  html += '<h3>' + auto.list.length + ' trận · ' + clock(first) + ' đến ' + clock(plan.end) + '</h3>' +
+    '<p class="tour-meta">' + (plan.backToBack ? plan.backToBack + ' trận có đội phải đánh liền hai trận.' : 'Không đội nào phải đánh liền hai trận.') +
+    (getEventSettings(ev).format === 'groups_knockout' && !all.some(function(m) { return m.round_type !== 'group'; }) ? ' Vòng loại: khi vòng bảng xong và đã tạo vòng loại, bấm xếp lịch lần nữa.' : '') +
+    (freed < plan.end ? ' Bỏ chọn "Giữ sân đã chọn sẵn" thì xong lúc ' + clock(freed) + '.' : '') + '</p>' +
+    '<div class="table-scroll" tabindex="0" role="region" aria-label="Lịch xem trước"><table class="auto-table"><thead><tr><th scope="col">Giờ</th>' + courts.map(function(c) { return '<th scope="col">Sân ' + c + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    Object.keys(rows).sort().map(function(time) {
+      return '<tr><th scope="row">' + clock(time) + '</th>' + courts.map(function(c) { return '<td>' + (rows[time][c] ? autoCellHTML(rows[time][c]) : '') + '</td>'; }).join('') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+  return html + '<button type="button" class="btn btn-primary tour-wide" data-action="auto-save">Lưu lịch này</button></section>';
+}
+
+function autoCellHTML(match) {
+  var group = groups.find(function(g) { return g.id === match.group_id; });
+  function side(id) { return id ? esc(getTeamName(id)) : 'Chờ đội'; }
+  return '<span class="tour-meta">' + esc(group ? group.name : roundLabelVi(match.round_type)) + '</span>' + side(match.team_a_id) + '<span class="auto-vs">gặp</span>' + side(match.team_b_id);
+}
+
+function changeAuto(el) {
+  var o = autoOptions(TourUI.event(TourUI.state.eventId)), name = el.dataset.auto;
+  if (name === 'court') o.courts = o.allCourts.filter(function(c) { return c === Number(el.value) ? el.checked : o.courts.indexOf(c) >= 0; });
+  else if (name === 'start') o.start = readTime(el) || '';
+  else if (name === 'minutes') o.minutes = Number(el.value);
+  else o[name] = el.checked;
+  if (name !== 'redo') return;
+  var times = matches.filter(function(m) { return m.event_id === TourUI.state.eventId && m.scheduled_time && matchState(m) !== 'done'; }).map(function(m) { return m.scheduled_time.substring(0, 16); }).sort();
+  o.start = o.redo ? times[0] : null;
+}
+
+async function saveAutoSchedule() {
+  var ev = TourUI.event(TourUI.state.eventId), auto = autoSchedule(ev);
+  if (MatchesUI.autoSaving || !auto.plan.ok) return;
+  if (Object.keys(MatchesUI.saving).length) { showToastError('Đang lưu một thay đổi khác. Hãy bấm lại sau giây lát.'); return; }
+  MatchesUI.autoSaving = true;
+  showLoading(true);
+  try {
+    // Firestore takes at most 500 changes at once.
+    for (var from = 0; from < auto.list.length; from += 450) {
+      var batch = _fsdb.batch(), part = auto.list.slice(from, from + 450);
+      part.forEach(function(m) {
+        var at = auto.plan.times[m.id];
+        batch.update(_fsdb.collection('matches').doc(m.id), { scheduled_time: at.time, court_number: at.court });
+      });
+      await batch.commit();
+      part.forEach(function(p) {
+        var at = auto.plan.times[p.id], m = matches.find(function(x) { return x.id === p.id; });
+        if (m) Object.assign(m, { scheduled_time: at.time, court_number: at.court });
+        delete MatchesUI.errors[p.id + '|time'];
+        delete MatchesUI.errors[p.id + '|court'];
+      });
+    }
+    Object.assign(autoOptions(ev), { open: false, redo: false, start: null });
+    toast('Đã lưu lịch cho ' + auto.list.length + ' trận');
+  } catch (e) {
+    if (e.code === 'not-found' || /No document to update/.test(e.message)) await reloadAfterRemoteChange();
+    else showToastError('Chưa lưu được lịch: ' + e.message);
+  } finally {
+    MatchesUI.autoSaving = false;
+    showLoading(false);
+    refreshTournamentPage();
+  }
+}
+
 // ---- Scores ----
 function saveRowScore(matchId, prefix) {
   function read(letter) { return parseInt(document.getElementById(prefix + letter + '-' + matchId).value, 10); }
@@ -250,6 +385,8 @@ function renderScores() {
 
 // ---- Events ----
 Object.assign(TourUI.actions, {
+  'auto-open': function() { var o = autoOptions(TourUI.event(TourUI.state.eventId)); o.open = !o.open; refreshTournamentPage(); },
+  'auto-save': saveAutoSchedule,
   'match-filter': function(d) { MatchesUI.filters[TourUI.state.eventId] = d.filter; refreshTournamentPage(); },
   'schedule-retry': function(d) {
     Object.keys(SCHEDULE_FIELDS).forEach(function(field) {
@@ -262,7 +399,8 @@ Object.assign(TourUI.actions, {
 
 document.addEventListener('change', function(e) {
   var el = e.target;
-  if (el.dataset.schedule === 'court') saveSchedule(el);
+  if (el.dataset.auto && el.type === 'checkbox') { changeAuto(el); refreshTournamentPage(); }
+  else if (el.dataset.schedule === 'court') saveSchedule(el);
   else if (el.dataset.schedule === 'time') {
     // Phone pickers leave the field focused after "Set", so do not wait for the focus to move.
     clearTimeout(MatchesUI.timeTimer);
@@ -278,6 +416,13 @@ document.addEventListener('focusout', function(e) {
 
 document.addEventListener('input', function(e) {
   if (e.target.matches('.mrow .score-input')) rememberScoreDraft(e.target);
+  if (e.target.id === 'auto-start' || e.target.id === 'auto-minutes') {
+    // Redraw a little later: redrawing when the field loses focus would swallow a click on "Lưu lịch này".
+    changeAuto(e.target);
+    clearTimeout(MatchesUI.autoTimer);
+    MatchesUI.autoTimer = setTimeout(refreshTournamentPage, 400);
+    return;
+  }
   if (e.target.id !== 'match-search') return;
   MatchesUI.queries[TourUI.state.eventId] = e.target.value;
   var hits = 0;

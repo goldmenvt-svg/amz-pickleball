@@ -553,7 +553,7 @@ const stubScoreCommit = (page, fails) => page.evaluate((shouldFail) => {
     assert.deepStrictEqual(await teamNames(page), EXPECTED);
     assert.deepStrictEqual(await page.evaluate(() => [window.__store.players.length, window.__store.registrations[0].seed_number]), [26, 1]);
     await page.waitForFunction(() => !document.querySelector('[data-action="split-pairs"]'));
-    assert.match(await page.textContent('#tour-teams'), /Thương PVD \/ Ly PVD|Thương PVD.*Ly PVD/);
+    assert.match(await page.textContent('#tour-teams'), /Thương PVD - Ly PVD|Thương PVD.*Ly PVD/);
   });
   check('tách cặp khi máy khác đã sửa đăng ký: không ghi đè', joined(), async (page) => {
     await openTeams(page);
