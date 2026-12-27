@@ -56,6 +56,27 @@ check('delimiter detection: comma, semicolon (VN Excel) and tab', () => {
   deq(h.parseDelimitedText('a,b\n"line1\nline2",2'), [['a', 'b'], ['line1\nline2', '2']]);
 });
 
+check('trạng thái và thanh toán: hiểu cách ghi tiếng Việt', () => {
+  const pay = (v) => h.normalizeImportPayment(v);
+  ['Đã thanh toán', 'đã đóng tiền', 'Đã CK', 'paid', 'x', '✓', 'Rồi', 'TRUE', 'Đã nộp đủ'].forEach((v) => assert.strictEqual(pay(v), 'paid', v));
+  ['Chưa thanh toán', 'chưa', 'Chưa đóng', 'pending', 'unpaid', 'Không', 'Mới cọc', 'Đã đóng một nửa', 'Chờ thanh toán', 'FALSE'].forEach((v) => assert.strictEqual(pay(v), 'pending', v));
+  ['200.000 đồng', 'hỏi lại'].forEach((v) => assert.strictEqual(pay(v), v));
+  assert.strictEqual(pay(''), '');
+  const reg = (v) => h.normalizeImportRegStatus(v);
+  ['Đã xác nhận', 'xác nhận', 'Đã duyệt', 'confirmed', 'x'].forEach((v) => assert.strictEqual(reg(v), 'confirmed', v));
+  ['Chưa xác nhận', 'Chờ duyệt', 'pending', 'Dự bị'].forEach((v) => assert.strictEqual(reg(v), 'pending', v));
+  ['Đã hủy', 'Từ chối', 'rút', 'rejected'].forEach((v) => assert.strictEqual(reg(v), 'rejected', v));
+});
+
+check('tệp có cột trạng thái, thanh toán: đọc vào, ô trống là chưa', () => {
+  const read = (rows) => { const res = h.playerTableToImportCSV(rows); return [res.ignored, csvRows(res.csv).slice(1).map((r) => r.slice(-2))]; };
+  deq(read([['Họ tên', 'Trình', 'Trạng thái', 'Thanh toán'], ['An - Bi', '3', 'Đã xác nhận', 'Đã thanh toán'], ['Ca - Du', '3', 'Đã xác nhận', 'Chưa'], ['En - Ga', '3', '', '']]),
+    [[], [['confirmed', 'paid'], ['confirmed', 'pending'], ['pending', 'pending']]]);
+  deq(read([['Họ tên', 'Trình', 'Thanh toán'], ['An - Bi', '3', ''], ['Ca - Du', '3', '']]), [[], [['', ''], ['', '']]]);
+  deq(read([['Họ tên', 'Trình', 'Trạng thái'], ['An - Bi', '3', 'Đã thanh toán'], ['Ca - Du', '3', 'Chưa thanh toán']]),
+    [[], [['confirmed', 'paid'], ['pending', 'pending']]]);
+});
+
 check('table with title rows above the header converts to import CSV', () => {
   const res = h.playerTableToImportCSV([
     ['DANH SÁCH VĐV GIẢI GIAO LƯU'],
