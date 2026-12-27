@@ -562,6 +562,20 @@ const stubScoreCommit = (page, fails) => page.evaluate((shouldFail) => {
     await chooseImport(page, PAIRS.map((p) => p + ',Nữ,3.0'));
     assert.strictEqual(await page.isDisabled('#btn-import-write'), true);
   });
+  check('nhập danh sách: cột thanh toán được đọc, hiện tiếng Việt và ghi đúng', pairData(), async (page) => {
+    await page.evaluate(() => goPage('import'));
+    const csv = 'Họ tên,Trình,Trạng thái,Thanh toán\nAn A - Bi B,3,Đã xác nhận,Đã thanh toán\nCa C- Du D,3,Đã xác nhận,Chưa thanh toán\nEn E - Ga G,3,Đã xác nhận,hỏi lại';
+    await page.setInputFiles('#imp-file', { name: 'mau.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await page.waitForFunction(() => document.querySelectorAll('#imp-preview-table tr').length === 3);
+    await chooseEvent(page);
+    const rows = await page.$$eval('#imp-preview-table tr', (all) => all.map((r) => r.innerText));
+    assert.match(rows[0], /Đã xác nhận\s+Đã thanh toán\s+Hợp lệ/);
+    assert.match(rows[1], /Chưa thanh toán\s+Hợp lệ/);
+    assert.match(rows[2], /Chưa thanh toán\s+Lưu ý[^]*hỏi lại/);
+    assert.match(await page.textContent('#imp-banner'), /2 dòng chưa thanh toán/);
+    await page.evaluate(() => writeImportData());
+    assert.deepStrictEqual(await page.evaluate(() => window.__store.registrations.map((r) => r.status + ' ' + r.payment_status)), ['confirmed paid', 'confirmed pending', 'confirmed pending']);
+  });
   check('nhập cặp vào nội dung đơn hoặc chế độ A: báo lỗi dễ hiểu', pairData({}, 'womens_singles'), async (page) => {
     await chooseImport(page, ['An - Bình,,3']);
     await chooseEvent(page);

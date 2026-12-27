@@ -1391,7 +1391,7 @@ var _fsdb = firebase.firestore();
               <label class="form-label">Chế độ import</label>
               <select class="form-select" id="imp-mode" onchange="onImportModeChange()">
                 <option value="A">A — Chỉ tạo VĐV</option>
-                <option value="B">B — Tạo VĐV + đăng ký cá nhân vào event</option>
+                <option value="B">B — Tạo VĐV và đăng ký vào nội dung thi đấu</option>
               </select>
             </div>
             <div class="form-group">
@@ -1448,9 +1448,9 @@ var _fsdb = firebase.firestore();
             <div class="two-col" style="margin-bottom:14px;">
               <div>
                 <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Tổng số dòng đọc được: <strong id="imp-sum-total">0</strong></div>
-                <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Số dòng hợp lệ (OK): <strong id="imp-sum-ok" style="color:var(--green);">0</strong></div>
-                <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Số dòng cảnh báo (Warning): <strong id="imp-sum-warn" style="color:var(--orange);">0</strong></div>
-                <div style="font-size:12px;color:var(--muted);">Số dòng lỗi (Error): <strong id="imp-sum-err" style="color:var(--red);">0</strong></div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Số dòng hợp lệ: <strong id="imp-sum-ok" style="color:var(--green);">0</strong></div>
+                <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Số dòng cần lưu ý: <strong id="imp-sum-warn" style="color:var(--orange);">0</strong></div>
+                <div style="font-size:12px;color:var(--muted);">Số dòng lỗi: <strong id="imp-sum-err" style="color:var(--red);">0</strong></div>
               </div>
               <div>
                 <div style="font-size:12px;color:var(--muted);margin-bottom:4px;">Chế độ đang chọn: <strong id="imp-sum-mode">—</strong></div>
@@ -4844,8 +4844,8 @@ var PLAYER_COLUMN_ALIASES = {
   email: ['email', 'e mail', 'mail', 'gmail'],
   club: ['clb', 'cau lac bo', 'club', 'doi', 'don vi', 'nhom'],
   note: ['ghi chu', 'note', 'notes', 'chu thich'],
-  registration_status: ['registration status', 'registration_status'],
-  payment_status: ['payment status', 'payment_status']
+  registration_status: ['registration status', 'registration_status', 'trang thai', 'trang thai dk', 'trang thai dang ky', 'tinh trang', 'xac nhan', 'da xac nhan', 'duyet'],
+  payment_status: ['payment status', 'payment_status', 'thanh toan', 'da thanh toan', 'trang thai thanh toan', 'tinh trang thanh toan', 'dong tien', 'da dong tien', 'dong le phi', 'da dong le phi']
 };
 
 function matchPlayerColumn(header) {
@@ -4863,6 +4863,24 @@ function normalizeImportGender(v) {
   if (['nam', 'male', 'm', 'trai', 'boy', 'man'].indexOf(g) >= 0) return 'male';
   if (['nu', 'female', 'f', 'gai', 'girl', 'woman'].indexOf(g) >= 0) return 'female';
   return String(v == null ? '' : v).trim().toLowerCase();
+}
+
+// Both keep a value they cannot read, so the preview can point at it.
+function normalizeImportPayment(v) {
+  var raw = String(v == null ? '' : v).trim(), s = stripVi(raw);
+  if (/^[✓✔☑]/.test(raw)) return 'paid';
+  if (/\b(chua|khong|no|unpaid|pending|cho|se|can|coc|nua|thieu|mot phan|false)\b|^0$/.test(s)) return 'pending';
+  if (/\bda (thanh toan|dong|nop|chuyen|tt|ck)\b|^(thanh toan|dong tien|nop tien|chuyen khoan)\b|^(paid|roi|xong|x|v|co|yes|ok|du|tt|ck|1|true)$/.test(s)) return 'paid';
+  return raw;
+}
+
+function normalizeImportRegStatus(v) {
+  var raw = String(v == null ? '' : v).trim(), s = stripVi(raw);
+  if (/^[✓✔☑]/.test(raw)) return 'confirmed';
+  if (/\b(huy|tu choi|rut|loai|rejected|cancelled)\b/.test(s)) return 'rejected';
+  if (/\b(chua|khong|cho|pending|du bi|no|false)\b|^0$/.test(s)) return 'pending';
+  if (/\bda (xac nhan|duyet|dang ky|chot)\b|^(confirmed|xac nhan|duyet|chot|roi|x|v|co|yes|ok|1|true)$/.test(s)) return 'confirmed';
+  return raw;
 }
 
 function normalizeImportRating(v) {
@@ -4939,6 +4957,9 @@ function playerTableToImportCSV(table, opts) {
     if (!label) return;
     if (c && recognized.indexOf(c) < 0) recognized.push(c); else if (!c) ignored.push(label);
   });
+  // A column that is filled in for some rows means "not yet" where it is blank.
+  function columnUsed(key) { return cols.some(function(c, i) { return c === key && table.slice(headerIdx + 1).some(function(cells) { return String(cells[i] == null ? '' : cells[i]).trim(); }); }); }
+  var hasStatus = columnUsed('registration_status'), hasPayment = columnUsed('payment_status');
   var out = ['full_name', 'gender', 'amz_rating', 'phone', 'email', 'note', 'club', 'registration_status', 'payment_status'];
   var lines = [out.join(',')];
   var count = 0, ratingFilled = 0;
@@ -4958,6 +4979,14 @@ function playerTableToImportCSV(table, opts) {
     else rec.amz_rating = rec.amz_rating ? normalizeImportRating(rec.amz_rating) : '';
     if (!rec.amz_rating && opts.defaultRating) { rec.amz_rating = normalizeImportRating(opts.defaultRating); ratingFilled++; }
     rec.phone = normalizeImportPhone(rec.phone);
+    if (hasStatus) {
+      var paid = normalizeImportPayment(rec.registration_status);
+      if (!hasPayment && /thanh toan|dong|nop|\b(tt|ck|paid|unpaid)\b/.test(stripVi(rec.registration_status)) && (paid === 'paid' || paid === 'pending')) {
+        rec.payment_status = paid;
+        rec.registration_status = paid === 'paid' || /da (xac nhan|duyet)/.test(stripVi(rec.registration_status)) ? 'confirmed' : 'pending';
+      } else rec.registration_status = normalizeImportRegStatus(rec.registration_status) || 'pending';
+    }
+    if (hasPayment) rec.payment_status = normalizeImportPayment(rec.payment_status) || 'pending';
     lines.push(out.map(function(k) { return importCsvCell(rec[k] || ''); }).join(','));
     count++;
   }
@@ -5756,8 +5785,16 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
     var amzRating = row.amz_rating;
     var phone = (row.phone || '').trim();
     var email = (row.email || '').trim();
-    var regStatus = (row.registration_status || '').trim() || 'confirmed';
-    var payStatus = (row.payment_status || '').trim() || 'paid';
+    var regStatus = normalizeImportRegStatus(row.registration_status) || 'confirmed';
+    var payStatus = normalizeImportPayment(row.payment_status) || 'paid';
+    if (['confirmed', 'pending', 'rejected'].indexOf(regStatus) < 0) {
+      if (mode === 'B') addWarning('Không hiểu trạng thái "' + regStatus + '", sẽ ghi là chờ duyệt');
+      regStatus = 'pending';
+    }
+    if (payStatus !== 'paid' && payStatus !== 'pending') {
+      if (mode === 'B') addWarning('Không hiểu mục thanh toán "' + payStatus + '", sẽ ghi là chưa thanh toán');
+      payStatus = 'pending';
+    }
 
     var pair = splitPairName(fullName);
     if (pair) {
@@ -5798,20 +5835,20 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
       };
     }
 
-    if (!fullName) addError('Thiếu full_name');
+    if (!fullName) addError('Thiếu họ tên');
     if (gender && !isValidImportGender(gender)) addError('Giới tính phải là Nam, Nữ hoặc để trống');
-    if (!isValidImportRating(amzRating)) addError('amz_rating không phải số hợp lệ');
+    if (!isValidImportRating(amzRating)) addError('Thiếu trình, hoặc trình không phải là số');
 
     if (normName) {
-      if (seenNames[normName]) addError('Trùng full_name với dòng #' + seenNames[normName] + ' trong cùng file CSV');
+      if (seenNames[normName]) addError('Trùng họ tên với dòng #' + seenNames[normName]);
       else seenNames[normName] = idx + 1;
     }
 
     var existingPlayer = normName ? players.find(function(p) { return normalizeImportName(p.full_name || p.name) === normName; }) : null;
-    if (existingPlayer) addWarning('Trùng full_name với VĐV đã có trong hệ thống (id: ' + existingPlayer.id + ') — MVP chưa tự động dùng lại/cập nhật');
+    if (existingPlayer) addWarning('Đã có VĐV trùng họ tên trong hệ thống');
     if (phone) {
       var existingPhone = players.find(function(p) { return p.phone && p.phone.replace(/\s/g, '') === phone.replace(/\s/g, ''); });
-      if (existingPhone) addWarning('Trùng số điện thoại với VĐV đã có trong hệ thống (id: ' + existingPhone.id + ')');
+      if (existingPhone) addWarning('Trùng số điện thoại với một VĐV đã có trong hệ thống');
     }
 
     if (mode === 'B') {
@@ -5822,7 +5859,7 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
       }
       if (eventId && existingPlayer) {
         var dupReg = registrations.find(function(r) { return r.event_id === eventId && r.player_1_id === existingPlayer.id; });
-        if (dupReg) addWarning('VĐV đã có registration cho nội dung thi đấu này (id: ' + dupReg.id + ')');
+        if (dupReg) addWarning('VĐV đã đăng ký nội dung thi đấu này');
       }
       if (level !== 'error') resolveMember(fullName);
     }
@@ -5838,6 +5875,8 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
   var summary = { total: results.length, ok: 0, warning: 0, error: 0 };
   summary.pairs = results.filter(function(r) { return r.members; }).length;
   summary.people = summary.total + summary.pairs;
+  summary.unpaid = mode === 'B' ? results.filter(function(r) { return r.payment_status !== 'paid' && r.level !== 'error' && !r.savedTeam; }).length : 0;
+  results.forEach(function(r) { r.savesStatus = mode === 'B'; });
   results.forEach(function(r) {
     if (r.level === 'ok') summary.ok++;
     else if (r.level === 'warning') summary.warning++;
@@ -5862,16 +5901,16 @@ function renderImportPreviewTable(results) {
   var html = '';
   results.forEach(function(r) {
     var badgeClass = r.level === 'error' ? 'badge-red' : (r.level === 'warning' ? 'badge-orange' : 'badge-green');
-    var badgeText = r.level === 'error' ? 'Error' : (r.level === 'warning' ? 'Warning' : 'OK');
+    var badgeText = r.level === 'error' ? 'Lỗi' : (r.level === 'warning' ? 'Lưu ý' : 'Hợp lệ');
     html += '<tr>' +
       '<td>' + r.stt + '</td>' +
       '<td>' + (r.members ? '<span class="badge badge-blue">Cặp</span> ' : '') + esc(r.full_name) + '</td>' +
-      '<td>' + esc(r.gender) + '</td>' +
+      '<td>' + esc(r.gender === 'male' ? 'Nam' : r.gender === 'female' ? 'Nữ' : r.gender) + '</td>' +
       '<td>' + esc(String(r.amz_rating)) + '</td>' +
       '<td>' + esc(r.phone) + '</td>' +
       '<td>' + esc(r.email) + '</td>' +
-      '<td>' + esc(r.registration_status) + '</td>' +
-      '<td>' + esc(r.payment_status) + '</td>' +
+      '<td>' + (!r.savesStatus ? '—' : r.registration_status === 'confirmed' ? 'Đã xác nhận' : r.registration_status === 'rejected' ? 'Từ chối' : 'Chờ duyệt') + '</td>' +
+      '<td>' + (!r.savesStatus ? '—' : r.payment_status === 'paid' ? 'Đã thanh toán' : 'Chưa thanh toán') + '</td>' +
       '<td><span class="badge ' + badgeClass + '">' + badgeText + '</span></td>' +
       '<td style="font-size:12px;color:var(--muted);">' + esc(r.issues.join('; ')) + '</td>' +
     '</tr>';
@@ -5940,6 +5979,7 @@ function previewImportCSV() {
     bannerMsgs.unshift('✓ Toàn bộ dòng hợp lệ.');
   }
   if (validated.summary.pairs) bannerMsgs.push('Nhận ra ' + validated.summary.pairs + ' cặp đã ghép sẵn: mỗi cặp sẽ thành một đội hai người.');
+  if (validated.summary.unpaid) bannerMsgs.push('Có ' + validated.summary.unpaid + ' dòng chưa thanh toán. Sau khi ghi, xem lại ở trang Hôm nay, mục "đăng ký chưa thanh toán".');
   bannerEl.innerHTML = bannerMsgs.map(function(m) { return esc(m); }).join('<br>');
 
   if (writeBtn) {
