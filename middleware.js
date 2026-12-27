@@ -1,5 +1,5 @@
 export const config = {
-  matcher: ['/admin.html', '/admin', '/js/admin-draw-core.js', '/js/admin-tournament.js', '/js/admin-bracket.js', '/js/admin-matches.js'],
+  matcher: ['/admin.html', '/admin', '/js/admin-draw-core.js', '/js/admin-tournament.js', '/js/admin-bracket.js', '/js/admin-matches.js', '/js/admin-qr.js', '/js/admin-referee.js'],
 };
 
 async function sha256Hex(text) {

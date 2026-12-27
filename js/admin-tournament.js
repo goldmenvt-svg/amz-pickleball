@@ -6,7 +6,7 @@
    getTeamName, isDoublesEvent, eventTypeName, tournamentStatusName, tournamentStatusClass, statusLabel, formatDateDMY, syncDateDmyDisplay, eventsOfTournament, newDocId,
    openTournamentModal, deleteTournament, openEventModal, deleteEvent, approveWebReg, rejectWebReg, webRegPhotoHtml, webRegGender, confirmPayment, checkinReg, rejectReg2, deleteReg2, openReg2Modal,
    findOccupyingRegistrations, splitPlayerRecord, normalizePhone, validPhone, renderPlayers2, renderEloTable, renderRegistrations2, updateCounts2, populateTournamentSelects, updateAutoPairStatus, onImportModeChange, onImportTournamentChange,
-   getEventSettings, formatSummary, matchState, MATCH_STATE_LABELS, matchProgress, foldVietnamese, normalizeSeed, validateTournamentForm, buildTournamentSave, waitingTeamLabel, eventWaitingForKnockout, orphanRecords, splitPairName, pairMemberResolver, getPlayerNameById, BracketUI, MatchesUI */
+   getEventSettings, formatSummary, matchState, MATCH_STATE_LABELS, matchProgress, foldVietnamese, normalizeSeed, validateTournamentForm, buildTournamentSave, waitingTeamLabel, eventWaitingForKnockout, orphanRecords, splitPairName, pairMemberResolver, getPlayerNameById, BracketUI, MatchesUI, RefereeUI */
 
 var TOUR_TABS = [{ id: 'teams', label: 'Đội' }, { id: 'bracket', label: 'Sơ đồ' }, { id: 'matches', label: 'Lịch & điểm' }, { id: 'standings', label: 'Xếp hạng' }];
 var EVENT_TYPES = ['mens_doubles', 'womens_doubles', 'mixed', 'mens_singles', 'womens_singles'];
@@ -147,6 +147,7 @@ function tourHeadHTML(t, ev) {
     progressHTML(matchProgress(matches.filter(function(m) { return m.event_id === ev.id; }))) + '</div>' +
     '<div class="tour-actions"><button type="button" class="btn btn-outline" data-action="edit-event">Sửa nội dung</button>' +
     '<button type="button" class="btn btn-outline tour-danger" data-action="delete-event">Xóa nội dung</button></div></div>';
+  html += '<div id="tour-referee">' + RefereeUI.html(t.id) + '</div>';
   function tabButton(id, label) {
     var on = TourUI.state.tab === id;
     return '<button type="button" role="tab" class="tab-btn' + (on ? ' active' : '') + '" id="tab-' + id + '" data-action="tab" data-tab="' + id + '" aria-controls="tour-panel" aria-selected="' + on + '" tabindex="' + (on ? 0 : -1) + '">' + label + '</button>';

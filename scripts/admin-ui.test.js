@@ -45,7 +45,7 @@ const stubScoreCommit = (page, fails) => page.evaluate((shouldFail) => {
   window.commitScoreAndEloTransaction = async (matchId, scoreA, scoreB) => {
     if (shouldFail) throw new Error('mất mạng');
     return {
-      scoreA, scoreB, winnerId: matches.find((m) => m.id === matchId).team_a_id, eloDelta: 0, playerIdsA: [], playerIdsB: [],
+      matchId, scoreA, scoreB, winnerId: matches.find((m) => m.id === matchId).team_a_id, eloDelta: 0, playerIdsA: [], playerIdsB: [],
       eloPlayerUpdates: [], playerUpdates: [], resultRevision: 1, operationId: 'op', action: 'submit', advanced: null,
     };
   };

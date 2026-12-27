@@ -6,7 +6,7 @@
    generateKnockout, resetBracket, submitScore, scoreSideHTML, rememberScoreDraft, _scoreDrafts,
    getEventSettings, MAX_GROUPS, suggestGroupCount, validateGroupCount, validateDraw, countDrawMatches, groupSizes, groupSizesText, advancingRanks, newDrawSeed, planDraw, listClubConflicts, previewGroupKnockout,
    draftList, swapDrawTeams, placeDrawTeam, checkDraft, buildDrawSave, calcGroupStandings, knockoutTree, byeTeamId, checkKnockoutSlots, changeKnockoutSlot, suggestKnockoutSlots, defaultKnockoutSlots,
-   knockoutSourceOptions, knockoutSourceLabel, parseKnockoutSource, commitKnockoutSlots, matchState, foldVietnamese, matchHit, eventWaitingForKnockout, knockoutHintHTML */
+   knockoutSourceOptions, knockoutSourceLabel, parseKnockoutSource, commitKnockoutSlots, matchState, matchGames, foldVietnamese, matchHit, eventWaitingForKnockout, knockoutHintHTML */
 
 var DRAW_METHOD_OPTIONS = [
   { value: 'seeded', name: 'Theo hạt giống', hint: 'Đội mạnh được rải đều.' },
@@ -424,7 +424,12 @@ function groupTableHTML(group, evMatches, advancing, showElo) {
       var goes = started && advancing.indexOf(i + 1) >= 0, diff = s.ptsFor - s.ptsAgainst;
       return '<tr data-id="' + esc(s.regId) + '"' + (goes ? ' class="advancing"' : '') + '><td>' + (i + 1) + '</td><td>' + esc(getTeamName(s.regId)) + (goes ? ' <span class="badge badge-green">Đi tiếp</span>' : '') + '</td><td>' + s.wins + '–' + s.losses + '</td><td>' + (diff > 0 ? '+' : '') + diff + '</td>' +
         (showElo ? '<td>' + getTeamElo(s.regId) + '</td>' : '') + '</tr>';
-    }).join('') + '</tbody></table>';
+    }).join('') + '</tbody></table>' + (mixedGames(list) ? '<p class="tour-meta">Bảng này có trận 1 game và trận nhiều game nên hiệu số giữa các đội không còn ngang nhau. Nên đánh cùng một kiểu trong một bảng.</p>' : '');
+}
+
+function mixedGames(list) {
+  var done = list.filter(function(m) { return matchState(m) === 'done'; }), long = done.filter(function(m) { return matchGames(m).length; });
+  return long.length > 0 && long.length < done.length;
 }
 
 function groupCardHTML(group, evMatches, advancing) {
