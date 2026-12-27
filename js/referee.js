@@ -9,9 +9,10 @@
   var STORE = 'amz-referee', code = location.hash.slice(1);
   var MAX_TIMEOUTS = 3, MAX_TW = 2;
   var app = document.getElementById('app');
-  var board = null, notice = '', court = '', query = '', sending = false, screen = '';
-  // {name, draft, sheets: [{id, sheet, label, state}]}; state: queued, sent, applied, review, dismissed, refused.
+  var board = null, notice = '', court = '', query = '', sending = false, screen = '', scored = '';
+  // {name, court, target, byTwo, draft, sheets: [{id, sheet, label, state}]}; state: queued, sent, applied, review, dismissed, refused.
   var saved = Object.assign({ name: '', draft: null, sheets: [] }, readJSON(STORE));
+  court = saved.court || '';
 
   function readJSON(key) { try { return JSON.parse(localStorage.getItem(key)) || null; } catch (e) { return null; } }
   function save() {
@@ -88,6 +89,8 @@
     else { next = 'pick'; html = pickHTML(); }
     var active = document.activeElement, focus = next === screen && active && active.dataset ? active.dataset.focus || active.id : null;
     app.innerHTML = html;
+    app.className = next === 'score' ? 'score' : '';
+    scored = '';
     if (next !== screen) {
       window.scrollTo(0, 0);
       var title = app.querySelector('h1');
@@ -103,40 +106,49 @@
   function h1(text) { return '<h1 tabindex="-1">' + esc(text) + '</h1>'; }
   function noticeHTML() { return notice ? '<p class="note" role="alert">' + esc(notice) + '</p>' : ''; }
 
+  var ICONS = { undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', close: 'M6 6l12 12M18 6 6 18', check: 'M5 12.5 10 17 19 7', swap: 'M7 4v15M7 19l-3-3M7 19l3-3M17 20V5M17 5l-3 3M17 5l3 3' };
+  function icon(name) { return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>'; }
+  function button(act, kind, label, more) { return '<button class="btn ' + kind + '" data-act="' + act + '"' + (more || '') + '>' + label + '</button>'; }
+
   function nameHTML() {
-    return h1('Bảng điểm trọng tài') + (board ? '<p class="meta">' + esc(board.name) + '</p>' : '') + noticeHTML() +
-      '<label for="ref-name">Tên trọng tài</label><input type="text" id="ref-name" maxlength="60" autocomplete="name">' +
-      '<button class="main wide" data-act="name">Bắt đầu</button>';
+    return '<div class="blue">' + h1('Bảng điểm trọng tài') + (board ? '<p>' + esc(board.name) + '</p>' : '') + '</div>' + noticeHTML() +
+      '<label for="ref-name">Tên trọng tài</label><input type="text" id="ref-name" maxlength="60" autocomplete="name">' + button('name', 'go wide', 'Bắt đầu');
   }
 
   function matchList() {
     return Object.keys(board.matches || {}).map(function(id) { return Object.assign({ id: id }, board.matches[id]); });
   }
   function isReported(id) { return saved.sheets.some(function(s) { return s.sheet.match_id === id && s.state !== 'dismissed' && s.state !== 'refused'; }); }
-  function infoText(m) { return [m.time ? m.time.substring(11, 16) : '', m.court ? 'Sân ' + m.court : 'Chưa có sân', m.event, m.place, m.number ? 'Trận ' + m.number : ''].filter(Boolean).join(' · '); }
+  function infoText(m) { return [m.time ? m.time.substring(11, 16) : '', m.court ? 'Sân ' + m.court : 'Chưa có sân', m.event, m.place, m.number ? 'Trận ' + m.number : ''].filter(Boolean).join(', '); }
 
   function pickHTML() {
-    var html = h1('Chọn trận') + '<p class="meta">' + (board ? esc(board.name) + ' · ' : '') + 'Trọng tài: ' + esc(saved.name) + ' <button data-act="rename">Đổi tên</button></p>' + noticeHTML();
+    var html = '<div class="head"><div>' + h1('Chào ' + saved.name) + '<p class="meta">' + (board ? esc(board.name) : '') + '</p></div>' + button('rename', 'small', 'Đổi tên') + '</div>' + noticeHTML();
     if (board) {
-      var open = matchList().filter(function(m) { return !m.done && !isReported(m.id); });
-      var courts = open.map(function(m) { return m.court || 0; }).filter(function(c, i, all) { return all.indexOf(c) === i; }).sort(function(a, b) { return a - b; });
-      if (court !== '' && courts.indexOf(Number(court)) < 0) court = '';
-      html += '<div class="chips" role="group" aria-label="Chọn sân"><button data-act="court" data-focus="court-" data-court="" aria-pressed="' + (court === '') + '">Mọi sân</button>' + courts.map(function(c) {
-        return '<button data-act="court" data-focus="court-' + c + '" data-court="' + c + '" aria-pressed="' + (court === String(c)) + '">' + (c ? 'Sân ' + c : 'Chưa có sân') + '</button>';
+      var open = matchList().filter(function(m) { return !m.done && !isReported(m.id); }), count = {};
+      open.forEach(function(m) { count[m.court || 0] = (count[m.court || 0] || 0) + 1; });
+      if (court !== '' && !count[court]) court = '';
+      html += '<h2 id="ref-courts">Bạn đang ở sân nào?</h2><div class="choices" role="group" aria-labelledby="ref-courts">' + [''].concat(Object.keys(count).sort(function(a, b) { return a - b; })).map(function(c) {
+        return button('court', '', (c === '' ? 'Mọi sân' : c === '0' ? 'Chưa rõ' : 'Sân ' + c) + '<small>' + (c === '' ? open.length : count[c]) + ' trận</small>', ' data-focus="court-' + c + '" data-court="' + c + '" aria-pressed="' + (court === c) + '"');
       }).join('') + '</div><label for="ref-search">Tìm theo tên</label><input type="search" id="ref-search" autocomplete="off" value="' + esc(query) + '"><div id="ref-list">' + listHTML(open) + '</div>';
     }
-    html += '<button class="wide" data-act="reload">Tải lại danh sách</button>';
+    html += button('reload', 'wide', 'Tải lại danh sách');
     if (saved.sheets.length) html += '<h2>Phiếu đã chấm trên máy này</h2>' + saved.sheets.slice().reverse().map(sheetHTML).join('');
     return html;
   }
 
+  function teamsHTML(m) { return '<strong>' + esc(m.names_a.join(' - ')) + '</strong> <span class="vs">gặp</span> <strong>' + esc(m.names_b.join(' - ')) + '</strong>'; }
   function listHTML(open) {
     var list = open.filter(function(m) {
       return (court === '' || String(m.court || 0) === court) && plain(m.names_a.concat(m.names_b).join(' ')).indexOf(plain(query.trim())) >= 0;
     }).sort(function(a, b) { return (a.time || '9').localeCompare(b.time || '9') || (a.court || 99) - (b.court || 99) || (a.number || 0) - (b.number || 0); });
-    return list.map(function(m) {
-      return '<button class="match" data-act="match" data-id="' + esc(m.id) + '"><span class="meta">' + esc(infoText(m)) + '</span><strong>' + esc(m.names_a.join(' - ')) + '</strong><span class="vs">gặp</span><strong>' + esc(m.names_b.join(' - ')) + '</strong></button>';
-    }).join('') || '<p class="note">Không có trận nào đang chờ chấm ở đây.</p>';
+    if (!list.length) return '<p class="note">Không có trận nào đang chờ chấm ở đây.</p>';
+    return list.map(function(m, i) {
+      var teams = teamsHTML(m), id = ' data-id="' + esc(m.id) + '"';
+      if (i === 0 && !query.trim()) {
+        return '<section class="match next blue"><p class="lead">Trận tiếp theo' + (Number(court) ? ' ở sân ' + court : '') + '</p>' + teams + '<p class="meta">' + esc(infoText(m)) + '</p>' + button('match', 'go wide', 'Chấm trận này', id) + '</section>';
+      }
+      return '<button class="match row" data-act="match"' + id + '><span class="meta">' + esc(infoText(m)) + '</span><br>' + teams + '</button>';
+    }).join('');
   }
 
   var STATES = {
@@ -150,64 +162,74 @@
   function sheetHTML(item) {
     var result = refSheetResult(item.sheet), state = STATES[item.state];
     return '<div class="card"><strong>' + esc(item.label) + '</strong><p>' + esc(refGamesText(result.games || [])) + '</p><p class="state ' + state[0] + '">' + state[1] + '</p>' +
-      (item.state === 'refused' ? '<button data-act="retry" data-id="' + esc(item.id) + '">Gửi lại</button>' : '') + '</div>';
+      (item.state === 'refused' ? button('retry', '', 'Gửi lại', ' data-id="' + esc(item.id) + '"') : '') + '</div>';
   }
 
-  function matchHeadHTML(d) { return '<p class="meta">' + esc(infoText(d.match)) + (board && board.date ? ' · ' + esc(board.date) : '') + '</p>'; }
-  function backHTML() { return '<button class="wide" data-act="cancel">Bỏ trận này</button>'; }
+  function headHTML(d, title, more) {
+    return '<div class="head">' + button('cancel', 'round', icon('close'), ' data-focus="cancel" aria-label="Bỏ trận này"') + '<div>' + h1(title) + '<p class="meta">' + esc(infoText(d.match)) + (more || '') + '</p></div></div>';
+  }
 
   function setupHTML(d) {
-    return h1(d.match.names_a.join(' - ') + ' gặp ' + d.match.names_b.join(' - ')) + matchHeadHTML(d) + '<h2>Chạm mấy điểm?</h2><div class="chips" role="group" aria-label="Điểm chạm">' + REF_TARGETS.map(function(t) {
-      return '<button data-act="target" data-focus="target-' + t + '" data-target="' + t + '" aria-pressed="' + (d.target === t) + '">Chạm ' + t + '</button>';
-    }).join('') + '</div><button data-act="by-two" data-focus="by-two" aria-pressed="' + d.byTwo + '">Thắng cách 2 điểm: ' + (d.byTwo ? 'Có' : 'Không') + '</button>' +
-      '<button class="main wide" data-act="setup-done">Tiếp tục</button>' + backHTML();
+    return headHTML(d, 'Chuẩn bị trận đấu') + '<div class="next blue">' + teamsHTML(d.match) + '</div><h2 id="ref-target">Chạm mấy điểm?</h2><div class="choices" role="group" aria-labelledby="ref-target">' + REF_TARGETS.map(function(t) {
+      return button('target', '', 'Chạm ' + t, ' data-focus="target-' + t + '" data-target="' + t + '" aria-pressed="' + (d.target === t) + '"');
+    }).join('') + '</div>' + button('by-two', 'wide', 'Thắng cách 2 điểm: ' + (d.byTwo ? 'Có' : 'Không'), ' data-focus="by-two" aria-pressed="' + d.byTwo + '"') + button('setup-done', 'go wide', 'Tiếp tục');
   }
 
   function placeHTML(d) {
     function pick(side) {
       var names = d.match['names_' + side], first = d.current['first_' + side];
       if (names.length < 2) return '';
-      return '<h2>' + esc(names.join(' - ')) + '</h2><p class="meta">Ai đứng ô 1?</p><div class="chips" role="group" aria-label="' + esc('Người đứng ô 1 của ' + names.join(' - ')) + '">' + names.map(function(n, i) {
-        return '<button data-act="first" data-focus="first-' + side + i + '" data-side="' + side + '" data-index="' + i + '" aria-pressed="' + (first === i) + '">' + (first === null ? '' : first === i ? 'Ô 1: ' : 'Ô 2: ') + esc(n) + '</button>';
+      return '<h2 id="ref-first-' + side + '">Ai đứng ô 1?</h2><div class="pair" role="group" aria-labelledby="ref-first-' + side + '">' + names.map(function(n, i) {
+        return button('first', '', '<i class="num" aria-hidden="true">' + (first === null ? '' : first === i ? 1 : 2) + '</i>' + esc(n) + '<span class="hidden">' + (first === null ? '' : first === i ? ', ô 1' : ', ô 2') + '</span>', ' data-focus="first-' + side + i + '" data-side="' + side + '" data-index="' + i + '" aria-pressed="' + (first === i) + '"');
       }).join('') + '</div>';
     }
     var ready = ['a', 'b'].every(function(s) { return d.match['names_' + s].length < 2 || d.current['first_' + s] !== null; });
-    return h1('Game ' + (d.games.length + 1) + ': chọn ô 1, ô 2') + matchHeadHTML(d) + pick('a') + pick('b') +
-      '<button class="main wide" data-act="place-done"' + (ready ? '' : ' disabled') + '>Bắt đầu game ' + (d.games.length + 1) + '</button>' + backHTML();
+    return headHTML(d, 'Game ' + (d.games.length + 1) + ': chọn ô 1, ô 2') + pick('a') + pick('b') + button('place-done', 'go wide', 'Bắt đầu game ' + (d.games.length + 1), ready ? '' : ' disabled');
   }
 
-  function namesHTML(d, side, game) {
-    var names = d.match['names_' + side], first = game['first_' + side];
-    if (names.length < 2) return '<span>' + esc(names[0]) + '</span>';
-    return [first, 1 - first].map(function(i, k) { return '<span><b class="box">' + (k + 1) + '</b>' + esc(names[i]) + '</span>'; }).join('');
+  // Box 1 is on each team's own right, and the two teams face each other.
+  function playersHTML(d, side) {
+    var names = d.match['names_' + side], first = d.current['first_' + side];
+    if (names.length < 2) return '<span class="player left">' + esc(names[0]) + '</span>';
+    var both = [first, 1 - first].map(function(i, k) { return '<i class="num">' + (k + 1) + '</i><span>' + esc(names[i]) + '</span>'; });
+    if (side === 'b') both.reverse();
+    return '<span class="player left">' + both[0] + '</span><span class="player right">' + both[1] + '</span>';
   }
 
-  function teamHTML(d, side) {
-    var g = d.current, points = g[side], winner = refGameWinner(g.a, g.b, d.target, d.byTwo), name = d.match['names_' + side].join(' - '), strip = '';
-    for (var n = 0; n <= Math.max(d.target, points); n++) strip += '<li class="' + (n === points ? 'now' : n < points ? 'done' : '') + '">' + n + '</li>';
-    function ticks(field, max, label) {
-      var html = '<div><span>' + label + '</span>';
-      for (var i = 1; i <= max; i++) {
-        var on = g[field + side] >= i;
-        html += '<button class="tick" data-act="tick" data-focus="' + field + side + i + '" data-field="' + field + side + '" data-n="' + i + '" aria-pressed="' + on + '" aria-label="' + esc(label + ' ' + i + ' của ' + name) + '">' + (on ? '✕' : '') + '</button>';
-      }
-      return html + '</div>';
+  var BALL = '<svg class="ball" viewBox="0 0 66 66" aria-hidden="true"><circle cx="33" cy="36" r="29" fill="#93b51c"/><circle cx="33" cy="32" r="29" fill="#cdf23f"/><g fill="#93b51c"><circle cx="33" cy="9" r="3"/><circle cx="17" cy="15" r="3"/><circle cx="49" cy="15" r="3"/><circle cx="10" cy="31" r="3"/><circle cx="56" cy="31" r="3"/><circle cx="17" cy="49" r="3"/><circle cx="49" cy="49" r="3"/><circle cx="33" cy="55" r="3"/></g><text x="32" y="41" text-anchor="middle" font-size="25" font-weight="800" fill="#08182a">+1</text></svg>';
+  function halfHTML(d, side) {
+    var g = d.current, other = side === 'a' ? 'b' : 'a', points = g[side], winner = refGameWinner(g.a, g.b, d.target, d.byTwo), name = d.match['names_' + side].join(' - ');
+    var close = !winner && refGameWinner(points + 1, g[other], d.target, d.byTwo) === 'a';
+    function uses(field, max, label) {
+      var used = g[field + side], dots = '';
+      for (var i = 0; i < max; i++) dots += '<i class="dot' + (i < used ? ' on' : '') + '"></i>';
+      return button('tick', '', label + '<span class="dots">' + dots + '</span>', ' data-focus="' + field + side + '" data-field="' + field + side + '" data-n="' + (used + 1) % (max + 1) + '" aria-label="' + esc(label + ' của ' + name + ', đã dùng ' + used + ' trên ' + max) + '"');
     }
-    return '<section class="team' + (winner === side ? ' won' : '') + '" aria-label="' + esc(name) + '"><div class="team-head"><div class="team-name">' + namesHTML(d, side, g) + '</div><div class="points">' + points + '</div></div>' +
-      '<ul class="strip" aria-hidden="true">' + strip + '</ul><div class="pads"><button data-act="point" data-focus="minus-' + side + '" data-side="' + side + '" data-by="-1"' + (points ? '' : ' disabled') + ' aria-label="' + esc('Bớt 1 điểm của ' + name) + '">−1</button>' +
-      '<button class="main" data-act="point" data-focus="plus-' + side + '" data-side="' + side + '" data-by="1"' + (winner ? ' disabled' : '') + ' aria-label="' + esc('Cộng 1 điểm cho ' + name) + '">+1</button></div>' +
-      '<div class="ticks">' + ticks('to_', MAX_TIMEOUTS, 'Time-out') + ticks('tw_', MAX_TW, 'TW/TF') + '</div></section>';
+    return '<section class="half ' + side + (winner === side ? ' won' : '') + (scored === side ? ' hit' : '') + '" aria-label="' + esc(name) + '">' +
+      '<button class="tap" data-act="point" data-focus="plus-' + side + '" data-side="' + side + '" data-by="1"' + (winner ? ' disabled' : '') + ' aria-label="' + esc('Cộng 1 điểm cho ' + name + ', đang có ' + points) + '"><span class="say">' + (winner === side ? 'Thắng game' : close ? 'Còn 1 điểm' : '') + '</span>' + playersHTML(d, side) + '<span class="points">' + points + '</span>' + (winner ? '' : BALL) + '</button>' +
+      '<div class="kitchen">' + uses('to_', MAX_TIMEOUTS, 'Time-out') + uses('tw_', MAX_TW, 'TW/TF') + button('point', 'minus', '−1', ' data-focus="minus-' + side + '" data-side="' + side + '" data-by="-1"' + (points ? '' : ' disabled') + ' aria-label="' + esc('Bớt 1 điểm của ' + name) + '"') + '</div></section>';
+  }
+
+  function undoText(d) {
+    if (!d.history.length) return 'Chạm vào nửa sân để cộng điểm';
+    var before = JSON.parse(d.history[d.history.length - 1]), now = d.current;
+    var field = ['a', 'b', 'to_a', 'to_b', 'tw_a', 'tw_b'].find(function(f) { return before[f] !== now[f]; });
+    if (!field) return 'Hoàn tác';
+    var what = field.length === 1 ? (now[field] > before[field] ? '+1' : '−1') : field[1] === 'o' ? 'Time-out' : 'TW/TF';
+    return 'Hoàn tác: ' + what + ' ' + d.match['names_' + field.slice(-1)].join(', ');
   }
 
   function scoreHTML(d) {
-    var g = d.current, winner = refGameWinner(g.a, g.b, d.target, d.byTwo), swap = refSwitchAt(d.target, d.games.length);
-    return h1('Game ' + (d.games.length + 1) + ' · chạm ' + d.target) + matchHeadHTML(d) + (d.games.length ? '<p class="meta">Các game trước: ' + refGamesText(d.games) + '</p>' : '') + noticeHTML() +
-      teamHTML(d, 'a') + teamHTML(d, 'b') + (Math.max(g.a, g.b) === swap ? '<p class="note">Có đội chạm ' + swap + ' điểm: nhắc hai đội đổi sân.</p>' : '') +
-      '<div class="bar"><button data-act="undo" data-focus="undo"' + (d.history.length ? '' : ' disabled') + '>Hoàn tác</button><button class="main" data-act="game-done" data-focus="game-done"' + (winner ? '' : ' disabled') + '>Kết thúc game</button></div>' + backHTML();
+    var g = d.current, winner = refGameWinner(g.a, g.b, d.target, d.byTwo), swap = !winner && Math.max(g.a, g.b) === refSwitchAt(d.target, d.games.length);
+    return headHTML(d, 'Game ' + (d.games.length + 1) + ', chạm ' + d.target, d.games.length ? '. Đã đánh: ' + refGamesText(d.games) : '') + noticeHTML() +
+      '<div class="court">' + halfHTML(d, 'a') + (swap ? '<div class="net swap">' + icon('swap') + 'Mời hai đội đổi sân</div>' : '<div class="net"></div>') + halfHTML(d, 'b') + '</div><div class="bar">' +
+      (winner ? button('undo', 'round', icon('undo'), ' data-focus="undo" aria-label="' + esc(undoText(d)) + '"') + button('game-done', 'go', icon('check') + 'Kết thúc game ' + refGamesText([g]), ' data-focus="game-done"')
+        : button('undo', '', (d.history.length ? icon('undo') : '') + esc(undoText(d)), ' data-focus="undo"' + (d.history.length ? '' : ' disabled'))) + '</div>';
   }
 
   function resultHTML(d) {
-    return '<div class="card">' + ['a', 'b'].map(function(s) { return '<p><strong>' + esc(d.match['names_' + s].join(' - ')) + '</strong>: ' + d.games.map(function(g) { return g[s]; }).join(' · ') + '</p>'; }).join('') + '</div>';
+    var next = refNextStep(d.games, d.target, d.byTwo), best = next.canSave ? (next.wins.a > next.wins.b ? 'a' : 'b') : '';
+    return '<table class="result">' + ['a', 'b'].map(function(s) { return '<tr' + (s === best ? ' class="won"' : '') + '><th scope="row">' + esc(d.match['names_' + s].join(' - ')) + '</th>' + d.games.map(function(g) { return '<td>' + g[s] + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
   }
   function winnerNames(d) {
     var wins = refNextStep(d.games, d.target, d.byTwo).wins;
@@ -216,16 +238,15 @@
 
   function endHTML(d) {
     var next = refNextStep(d.games, d.target, d.byTwo), n = d.games.length;
-    return h1('Xong game ' + n) + matchHeadHTML(d) + resultHTML(d) +
-      (next.canSave ? '<p>' + (n === 1 ? 'Nếu trận chỉ đánh 1 game: ' : '') + '<strong>' + esc(winnerNames(d)) + '</strong> thắng trận.</p><button class="main wide" data-act="to-sign">Lưu trận</button>' : '<p>Mỗi đội thắng 1 game, cần đánh game 3.</p>') +
-      (next.canContinue ? '<button class="wide' + (next.canSave ? '' : ' main') + '" data-act="next-game">Đánh tiếp game ' + (n + 1) + '</button>' : '') +
-      '<button class="wide" data-act="reopen">Quay lại sửa game ' + n + '</button>';
+    return headHTML(d, 'Xong game ' + n) + resultHTML(d) +
+      (next.canSave ? '<h2>' + (n === 1 ? 'Trận chỉ đánh 1 game? ' : '') + esc(winnerNames(d)) + ' thắng trận.</h2>' + button('to-sign', 'go wide', 'Lưu trận') : '<h2>Mỗi đội thắng 1 game, cần đánh game 3.</h2>') +
+      (next.canContinue ? button('next-game', 'wide' + (next.canSave ? '' : ' go'), 'Đánh tiếp game ' + (n + 1)) : '') + button('reopen', 'wide', 'Quay lại sửa game ' + n);
   }
 
   function signHTML(d) {
-    return h1('Người thắng ký') + matchHeadHTML(d) + resultHTML(d) + '<p>Thắng: <strong>' + esc(winnerNames(d)) + '</strong></p>' +
-      '<canvas id="ref-sign" width="600" height="220" role="img" aria-label="Ô ký tên bằng ngón tay"></canvas><button class="wide" data-act="clear-sign">Ký lại</button>' +
-      '<p class="meta">Nếu VĐV đã rời sân thì để trống cũng được.</p><button class="main wide" data-act="submit">Lưu và gửi điểm</button><button class="wide" data-act="back-end">Quay lại</button>';
+    return headHTML(d, 'Người thắng ký') + resultHTML(d) +
+      '<canvas id="ref-sign" width="600" height="220" role="img" aria-label="Ô ký tên bằng ngón tay"></canvas><p class="meta">' + esc(winnerNames(d)) + ' ký ở ô trắng. Nếu VĐV đã rời sân thì để trống cũng được.</p>' +
+      button('submit', 'go wide', 'Lưu và gửi điểm') + button('clear-sign', 'wide', 'Ký lại') + button('back-end', 'wide', 'Quay lại');
   }
 
   var signed = false;
@@ -264,16 +285,16 @@
       saved.name = name;
     },
     'rename': function() { saved.name = ''; },
-    'court': function(e) { court = e.court; },
+    'court': function(e) { court = saved.court = e.court; },
     'reload': function() { refresh(); },
     'retry': function(e) { saved.sheets.find(function(s) { return s.id === e.id; }).state = 'queued'; sendSheets(); },
     'match': function(e) {
-      saved.draft = { match: matchList().find(function(m) { return m.id === e.id; }), code: code, id: randomId(), target: 11, byTwo: true, step: 'setup', games: [], current: null, history: [] };
+      saved.draft = { match: matchList().find(function(m) { return m.id === e.id; }), code: code, id: randomId(), target: saved.target || 11, byTwo: saved.byTwo !== false, step: 'setup', games: [], current: null, history: [] };
       keepAwake();
     },
     'cancel': function(e, d) { if (!(d.games.length || (d.current && d.current.a + d.current.b)) || confirm('Bỏ trận này? Điểm đang chấm sẽ mất.')) saved.draft = null; },
-    'target': function(e, d) { d.target = Number(e.target); },
-    'by-two': function(e, d) { d.byTwo = !d.byTwo; },
+    'target': function(e, d) { d.target = saved.target = Number(e.target); },
+    'by-two': function(e, d) { d.byTwo = saved.byTwo = !d.byTwo; },
     'setup-done': function(e, d) { newGame(d); },
     'first': function(e, d) { d.current['first_' + e.side] = Number(e.index); },
     'place-done': function(e, d) { d.step = 'score'; },
@@ -281,6 +302,8 @@
       var by = Number(e.by), g = d.current;
       if (by > 0 ? refGameWinner(g.a, g.b, d.target, d.byTwo) : !g[e.side]) return;
       change(d, function(c) { c[e.side] += by; });
+      if (by > 0) scored = e.side;
+      if (by > 0 && navigator.vibrate) navigator.vibrate(15);
     },
     'tick': function(e, d) { change(d, function(c) { var n = Number(e.n); c[e.field] = c[e.field] === n ? n - 1 : n; }); },
     'undo': function(e, d) { if (d.history.length) { d.current = JSON.parse(d.history.pop()); say(d.current.a + ' – ' + d.current.b); } },

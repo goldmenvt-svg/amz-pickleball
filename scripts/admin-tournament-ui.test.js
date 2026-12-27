@@ -1471,6 +1471,24 @@ const slotTexts = (page) => page.$$eval('.slot', (els) => els.map((e) => e.query
     assert.strictEqual(await tabOn(page), 'tab-matches');
     assert.strictEqual(await page.evaluate(() => TourUI.state.eventId), 'e2');
   });
+  check('Sửa và xóa giải nằm trong một nút, bấm ra ngoài hoặc Esc thì đóng', {}, async (page) => {
+    await openTour(page);
+    const remove = page.locator(act('delete-tournament')), menu = page.locator('.tour-band .tour-menu summary');
+    assert.ok(!await remove.isVisible());
+    await menu.click();
+    assert.ok(await remove.isVisible());
+    await page.keyboard.press('Escape');
+    assert.ok(!await remove.isVisible());
+    await menu.click();
+    await page.click('#tour-body');
+    assert.ok(!await remove.isVisible());
+  });
+  check('Lịch: trận chưa đấu đứng trước trận đã xong', {}, async (page) => {
+    await openTour(page, 'matches');
+    const states = await page.$$eval('#tour-body .tour-block', (all) => all.map((s) => [...s.querySelectorAll('.mrow')].map((r) => r.classList.contains('done'))));
+    assert.ok(states.flat().includes(true) && states.flat().includes(false));
+    states.forEach((s) => assert.deepStrictEqual(s, s.slice().sort()));
+  });
   check('Hôm nay: Tiếp mở đúng tab theo tình trạng giải', {}, async (page) => {
     const next = async () => {
       await page.evaluate(() => goPage('dashboard'));
