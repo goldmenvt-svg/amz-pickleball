@@ -89,7 +89,7 @@ module.exports = [
     languageOptions: { sourceType: 'script', globals: browserGlobals },
   },
   {
-    files: ['js/admin-*.js'],
+    files: ['js/admin-*.js', 'js/referee*.js'],
     languageOptions: { ecmaVersion: 2023, sourceType: 'script', globals: { ...sharedGlobals, crypto: 'readonly' } },
     // Top-level functions are the file's public surface: admin.html calls them as globals.
     rules: { ...correctnessRules, 'no-unused-vars': ['error', { vars: 'local', args: 'none', caughtErrors: 'none' }] },

@@ -689,6 +689,19 @@ var _fsdb = firebase.firestore();
   .mrow-schedule label { min-width: 0; }
   .mrow-schedule .form-select, .mrow-schedule .form-input { width: 100%; min-width: 0; }
   .mrow-label { display: block; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
+  .mrow-games { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 8px; font-size: 14px; color: var(--muted); }
+  .mrow-games .btn { min-height: 44px; }
+  #tour-referee { margin-top: 14px; }
+  .ref-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+  .ref-bar .btn, #referee-body .btn, .ref-sheet .btn { min-height: 44px; }
+  .ref-review { margin-top: 10px; }
+  .ref-sheet { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; }
+  .ref-sheet > div { min-width: 0; overflow-wrap: anywhere; }
+  .ref-sheet + .ref-sheet { border-top: 1px solid #e8c79a; }
+  .ref-qr { display: block; width: 100%; max-width: 420px; margin: 0 auto 14px; }
+  .ref-link { margin: 10px 0; overflow-wrap: anywhere; font-weight: 600; user-select: all; }
+  .ref-game { margin: 4px 0 14px 18px; }
+  .ref-signature { display: block; width: 100%; max-width: 320px; margin-top: 6px; border: 1px solid var(--border); background: #fff; }
   .mrow-note { font-size: 14px; color: #8a4307; overflow-wrap: anywhere; }
   .mrow-note p, .mrow-note .btn { margin-top: 8px; }
   .podium { display: grid; gap: 8px; margin-top: 12px; list-style: none; }
@@ -1418,6 +1431,13 @@ var _fsdb = firebase.firestore();
   </div>
 </div>
 
+<div class="modal-overlay" id="modal-referee">
+  <div class="modal">
+    <div class="modal-header"><h3 id="referee-title">Mã QR trọng tài</h3><button class="modal-close" onclick="closeModal('modal-referee')">&times;</button></div>
+    <div class="modal-body" id="referee-body"></div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-score">
   <div class="modal">
     <div class="modal-header"><h3>Nhập điểm</h3><button class="modal-close" onclick="closeModal('modal-score')">&times;</button></div>
@@ -1560,6 +1580,9 @@ var _fsdb = firebase.firestore();
 <script src="/js/admin-tournament.js" onerror="alert('Không tải được trang giải. Hãy tải lại trang.')"></script>
 <script src="/js/admin-bracket.js" onerror="alert('Không tải được phần sơ đồ. Hãy tải lại trang.')"></script>
 <script src="/js/admin-matches.js" onerror="alert('Không tải được phần lịch và điểm. Hãy tải lại trang.')"></script>
+<script src="/js/referee-core.js" onerror="alert('Không tải được phần trọng tài. Hãy tải lại trang.')"></script>
+<script src="/js/admin-qr.js" onerror="alert('Không tải được phần mã QR. Hãy tải lại trang.')"></script>
+<script src="/js/admin-referee.js" onerror="alert('Không tải được phần trọng tài. Hãy tải lại trang.')"></script>
 <script>
 // === TOURNAMENT OS — NEW DATA MODEL ===
 var players = [];
@@ -1624,6 +1647,7 @@ async function loadAll() {
     groups        = snaps[4].docs.map(function(d) { return Object.assign({id:d.id}, d.data()); });
     matches       = snaps[5].docs.map(function(d) { return Object.assign({id:d.id}, d.data()); });
     renderAll2();
+    RefereeUI.start();
     loadVideoData().then(function() { updateVideoStats(); initSyncStatus(); });
   } catch(e) {
     console.error('loadAll error:', e);
@@ -2926,6 +2950,44 @@ var SCORE_SUBMIT_GUARD_MESSAGES = {
   invalid_status: 'Trạng thái trận đấu không hợp lệ để nhập tỷ số. Vui lòng kiểm tra dữ liệu trước.'
 };
 
+// Brings the screen in line with a result that has just been saved, typed here or sent by a referee.
+function applyScoreResult(result) {
+  var m = matches.find(function(x) { return x.id === result.matchId; });
+  delete _scoreDrafts[m.id];
+  m.score_a = result.scoreA;
+  m.score_b = result.scoreB;
+  m.games = result.games;
+  m.score_sheet_id = result.scoreSheetId;
+  m.winner_id = result.winnerId;
+  m.status = 'completed';
+  m.elo_applied = true;
+  m.elo_delta = result.eloDelta;
+  m.elo_player_ids_a = result.playerIdsA.slice();
+  m.elo_player_ids_b = result.playerIdsB.slice();
+  m.elo_player_updates = result.eloPlayerUpdates.map(function(u) { return Object.assign({}, u); });
+  m.result_revision = result.resultRevision;
+  m.last_result_operation_id = result.operationId;
+  m.elo_last_operation_id = result.operationId;
+  m.last_result_action = result.action;
+  result.playerUpdates.forEach(function(u) {
+    var localPlayer = players.find(function(p) { return p.id === u.playerId; });
+    if (localPlayer) {
+      localPlayer.elo_score = u.eloScore;
+      localPlayer.elo_version = u.eloVersion;
+      localPlayer.elo_last_operation_type = u.eloLastOperationType;
+      localPlayer.elo_last_operation_id = u.eloLastOperationId;
+      localPlayer.elo_last_match_id = u.eloLastMatchId;
+    }
+  });
+  [result.advanced, result.loserAdvanced].filter(Boolean).forEach(function(adv) {
+    var nextLocal = matches.find(function(x) { return x.id === adv.nextMatchId; });
+    if (nextLocal) nextLocal[adv.field] = adv.value;
+  });
+  renderScores();
+  renderEloTable();
+  refreshTournamentPage();
+}
+
 async function submitScore(matchId, scores) {
   var m = matches.find(function(x) { return x.id === matchId; });
   var guard = getScoreSubmissionGuardState(m, _scoreSubmitInFlight[matchId] === true);
@@ -2944,35 +3006,8 @@ async function submitScore(matchId, scores) {
   try {
     var result = await commitScoreAndEloTransaction(matchId, sa, sb);
     // Chỉ cập nhật local SAU KHI transaction đã commit thành công — không lạc quan cập nhật trước.
-    delete _scoreDrafts[matchId];
-    m.score_a = result.scoreA;
-    m.score_b = result.scoreB;
-    m.winner_id = result.winnerId;
-    m.status = 'completed';
-    m.elo_applied = true;
-    m.elo_delta = result.eloDelta;
-    m.elo_player_ids_a = result.playerIdsA.slice();
-    m.elo_player_ids_b = result.playerIdsB.slice();
-    m.elo_player_updates = result.eloPlayerUpdates.map(function(u) { return Object.assign({}, u); });
-    m.result_revision = result.resultRevision;
-    m.last_result_operation_id = result.operationId;
-    m.elo_last_operation_id = result.operationId;
-    m.last_result_action = result.action;
-    result.playerUpdates.forEach(function(u) {
-      var localPlayer = players.find(function(p) { return p.id === u.playerId; });
-      if (localPlayer) {
-        localPlayer.elo_score = u.eloScore;
-        localPlayer.elo_version = u.eloVersion;
-        localPlayer.elo_last_operation_type = u.eloLastOperationType;
-        localPlayer.elo_last_operation_id = u.eloLastOperationId;
-        localPlayer.elo_last_match_id = u.eloLastMatchId;
-      }
-    });
-    [result.advanced, result.loserAdvanced].filter(Boolean).forEach(function(adv) {
-      var nextLocal = matches.find(function(x) { return x.id === adv.nextMatchId; });
-      if (nextLocal) nextLocal[adv.field] = adv.value;
-    });
-    renderScores(); renderEloTable(); refreshTournamentPage(); toast(result.advanced ? 'Đã lưu tỷ số — đội thắng đã vào vòng sau!' : 'Đã lưu tỷ số!');
+    applyScoreResult(result);
+    toast(result.advanced ? 'Đã lưu tỷ số — đội thắng đã vào vòng sau!' : 'Đã lưu tỷ số!');
     return true;
   } catch(e) {
     if (e && e.scoreTransactionReason) {
@@ -3193,9 +3228,11 @@ function createScoreTransactionError(reason, originalError) {
 // _auth.currentUser — operationId và admin identity phải ổn định qua mọi lần retry nên được resolve
 // MỘT LẦN DUY NHẤT bên ngoài callback, truyền vào qua closure.
 //
-// operationId (tham số thứ 4) chỉ dành cho test deterministic — production submitScore() luôn gọi
-// bằng 3 argument, để hàm tự sinh operationId qua createResultOperationId().
-async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId) {
+// operationId (tham số thứ 4): submitScore() không truyền, để hàm tự sinh qua createResultOperationId();
+// phiếu trọng tài truyền mã cố định của phiếu nên gửi lại bao nhiêu lần cũng chỉ ghi một lần.
+// sheet (tham số thứ 5, tùy chọn): {sheetId, teamAId, teamBId, games} của phiếu trọng tài; phiếu được đánh
+// dấu 'applied' trong cùng transaction.
+async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId, sheet) {
   var scoreCheck = validateScoreForTransaction(scoreA, scoreB);
   if (!scoreCheck.ok) throw createScoreTransactionError(scoreCheck.reason);
 
@@ -3227,6 +3264,12 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
     if (!matchSnap.exists) throw createScoreTransactionError('match_not_found');
     var matchData = matchSnap.data();
 
+    var sheetRef = sheet ? _fsdb.collection('score_sheets').doc(sheet.sheetId) : null;
+    if (sheetRef) {
+      var sheetSnap = await transaction.get(sheetRef);
+      if (!sheetSnap.exists || ['new', 'review'].indexOf(sheetSnap.data().status) < 0) throw createScoreTransactionError('sheet_used');
+    }
+
     // Idempotency guard cho ĐÚNG operationId này (không phải cơ chế chặn 2 tab dùng 2 operationId
     // khác nhau — trường hợp đó do Firestore transaction conflict-retry + match-state guard bên dưới
     // phân xử). Nếu match đã ghi xong với chính operationId này (vd. client bị timeout không nhận
@@ -3237,6 +3280,7 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
 
     var matchCheck = getScoreTransactionMatchState(matchData);
     if (!matchCheck.ok) throw createScoreTransactionError(matchCheck.reason);
+    if (sheet && (matchData.team_a_id !== sheet.teamAId || matchData.team_b_id !== sheet.teamBId)) throw createScoreTransactionError('teams_changed');
 
     var revisionState = getScoreResultRevisionState(matchData);
     if (!revisionState.ok) throw createScoreTransactionError(revisionState.reason);
@@ -3305,6 +3349,8 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
     var matchWriteData = {
       score_a: scoreA,
       score_b: scoreB,
+      games: sheet ? sheet.games : null,
+      score_sheet_id: sheet ? sheet.sheetId : null,
       winner_id: plan.winnerId,
       status: 'completed',
       elo_applied: true,
@@ -3333,6 +3379,7 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
 
     // --- Write phase: match -> players -> revision (append-only, chỉ set(), không merge/update/delete). ---
     transaction.update(matchRef, matchWriteData);
+    if (sheetRef) transaction.update(sheetRef, { status: 'applied' });
 
     // Teams move only into a match that has not been played, and never over another team.
     function advanceTeam(ref, data, advancement) {
@@ -3364,6 +3411,8 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
       matchId: matchId,
       scoreA: scoreA,
       scoreB: scoreB,
+      games: matchWriteData.games,
+      scoreSheetId: matchWriteData.score_sheet_id,
       winnerId: plan.winnerId,
       eloApplied: true,
       eloDelta: plan.eloDelta,

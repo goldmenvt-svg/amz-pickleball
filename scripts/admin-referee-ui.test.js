@@ -1,0 +1,196 @@
+#!/usr/bin/env node
+// Admin nhận phiếu điểm của trọng tài: mã QR, ghi kết quả, phiếu cần xem lại. Máy chủ Firebase giả.
+// Usage: node scripts/admin-referee-ui.test.js [một phần tên bài]
+
+/* global window, document, innerWidth, RefereeUI, openTournamentPage, matches, goPage, commitScoreAndEloTransaction, loadAll */
+
+const assert = require('assert');
+const path = require('path');
+const { openAdmin, closeBrowser, sampleData } = require('./helpers/admin-page');
+
+const CODE = 'abcdefghijklmnopqrstuvwxyz';
+const only = process.argv[2];
+const tests = [];
+const check = (name, fn, options = {}) => { if (!only || name.includes(only)) tests.push({ name, fn, options }); };
+const g = (a, b, extra) => Object.assign({ a, b, first_a: 0, first_b: 1, to_a: 1, to_b: 0, tw_a: 0, tw_b: 2 }, extra);
+// m2..m5 của dữ liệu mẫu chưa đấu.
+const sheet = (data, id, matchId, games, extra) => {
+  const m = data.matches.find((x) => x.id === matchId);
+  return Object.assign({ id, code: CODE, match_id: matchId, team_a_id: m.team_a_id, team_b_id: m.team_b_id, target: 11, win_by_two: true, games, referee: 'Trọng tài mẫu', signature: null, status: 'new', created_at: '2026-12-27T01:00:00Z' }, extra);
+};
+const board = () => ({ id: CODE, tournament_id: 't1', name: 'Giải mẫu tháng 12', date: '27/12/2026', matches: {} });
+const setup = (edit) => { const data = sampleData();  data.registrations.forEach((r) => { r.status = 'confirmed'; }); data.referee_boards = [board()]; data.score_sheets = []; if (edit) edit(data); return data; };
+const openTour = async (page, tab = 'matches') => { await page.evaluate((t) => openTournamentPage('t1', 'e1', t), tab); await page.waitForSelector('#page-tournament.active'); };
+const arrive = (page, doc) => page.evaluate((d) => { window.__store.score_sheets.push(d); window.__push(); }, doc);
+const status = (page, id, want) => page.waitForFunction(([i, w]) => window.__store.score_sheets.find((s) => s.id === i).status === w, [id, want]);
+const match = (page, id) => page.evaluate((i) => window.__store.matches.find((m) => m.id === i), id);
+const body = (page) => page.innerText('#page-tournament');
+const act = (name, extra = '') => `[data-action="${name}"]${extra}`;
+
+check('tạo mã: đường dẫn khó đoán, danh sách trận không lộ số điện thoại', async (page) => {
+  await openTour(page);
+  await page.click(act('ref-create'));
+  await page.waitForSelector('#modal-referee.open svg');
+  const doc = await page.evaluate(() => window.__store.referee_boards[0]);
+  assert.match(doc.id, /^[a-z2-7]{26}$/);
+  assert.deepStrictEqual(Object.keys(doc.matches).sort(), ['m0', 'm1', 'm2', 'm3', 'm4', 'm5']);
+  assert.deepStrictEqual(doc.matches.m2, { event: 'Đôi nam nữ 3.5', place: 'Bảng A', court: null, time: null, number: null, team_a_id: 'r0', team_b_id: 'r3', names_a: ['Nguyễn Văn An', 'Trần Thị Bình'], names_b: doc.matches.m2.names_b, done: false });
+  assert.strictEqual(doc.matches.m0.done, true);
+  assert.ok(!/phone|email|elo/.test(JSON.stringify(doc)));
+  assert.ok((await page.innerText('#modal-referee')).includes('/trong-tai.html#' + doc.id));
+}, { data: Object.assign(sampleData(), { referee_boards: [], score_sheets: [] }) });
+check('đổi mã: mã cũ hết dùng; tắt: không còn mã', async (page) => {
+  await openTour(page);
+  await page.click(act('ref-open'));
+  await page.click(act('ref-rotate'));
+  await page.waitForFunction((c) => window.__store.referee_boards.length === 1 && window.__store.referee_boards[0].id !== c, CODE);
+  await page.click(act('ref-off'));
+  await page.waitForFunction(() => window.__store.referee_boards.length === 0);
+  await page.waitForSelector(act('ref-create'));
+}, { data: setup() });
+check('phiếu 1 game tự vào bảng, Elo và xếp hạng đổi, phiếu được đánh dấu', async (page) => {
+  await openTour(page);
+  const data = sampleData();
+  await arrive(page, sheet(data, 's1', 'm2', [g(11, 7)]));
+  await status(page, 's1', 'applied');
+  const m = await match(page, 'm2');
+  assert.deepStrictEqual([m.score_a, m.score_b, m.winner_id, m.status, m.score_sheet_id, m.games], [11, 7, 'r0', 'completed', 's1', [{ a: 11, b: 7 }]]);
+  assert.strictEqual(await page.evaluate(() => matches.find((x) => x.id === 'm2').status), 'completed');
+  await page.waitForFunction(() => /Đã nhận điểm/.test(document.getElementById('toast').textContent));
+  assert.strictEqual(await page.evaluate(() => window.__writes.filter((w) => w.col === 'players').length), 4);
+}, { data: setup() });
+check('phiếu 3 game: ghi 2–1, hiện điểm từng game, xem được phiếu', async (page) => {
+  await openTour(page);
+  await arrive(page, sheet(sampleData(), 's1', 'm2', [g(11, 9), g(2, 11), g(12, 10)]));
+  await status(page, 's1', 'applied');
+  const m = await match(page, 'm2');
+  assert.deepStrictEqual([m.score_a, m.score_b], [2, 1]);
+  await page.waitForFunction(() => /11–9, 2–11, 12–10/.test(document.querySelector('.mrow[data-id="m2"]').innerText));
+  await page.click(act('ref-sheet', '[data-id="m2"]'));
+  await page.waitForFunction(() => /Trọng tài mẫu/.test(document.getElementById('referee-body').innerText));
+  assert.match(await page.innerText('#referee-body'), /Time-out/);
+  await page.keyboard.press('Escape');
+  await openTour(page, 'standings');
+  assert.match(await body(page), /có trận 1 game và trận nhiều game/);
+}, { data: setup() });
+check('phiếu đang chờ sẵn khi mở admin cũng được ghi', async (page) => {
+  await status(page, 's1', 'applied');
+  assert.strictEqual((await match(page, 'm3')).winner_id, 'r2');
+}, { data: setup((d) => d.score_sheets.push(sheet(d, 's1', 'm3', [g(5, 11)]))) });
+check('hai phiếu một trận: phiếu sau cần xem lại, kết quả giữ nguyên, bỏ qua được', async (page) => {
+  await openTour(page);
+  const data = sampleData();
+  await arrive(page, sheet(data, 's1', 'm2', [g(11, 7)]));
+  await status(page, 's1', 'applied');
+  await arrive(page, sheet(data, 's2', 'm2', [g(3, 11)]));
+  await status(page, 's2', 'review');
+  await page.waitForFunction(() => /3–11/.test(document.getElementById('tour-referee').innerText));
+  assert.match(await page.innerText('#tour-referee'), /đã có kết quả/);
+  assert.strictEqual(await page.locator(act('ref-use')).count(), 0);
+  assert.strictEqual((await match(page, 'm2')).score_a, 11);
+  await page.click(act('ref-dismiss', '[data-id="s2"]'));
+  await status(page, 's2', 'dismissed');
+  await page.waitForFunction(() => !/3–11/.test(document.getElementById('tour-referee').innerText));
+}, { data: setup() });
+check('phiếu bịa điểm hoặc sai đội không được ghi', async (page) => {
+  await openTour(page);
+  const data = sampleData();
+  await arrive(page, sheet(data, 's1', 'm2', [g(9, 7)]));
+  await arrive(page, sheet(data, 's2', 'm3', [g(11, 7)], { team_a_id: 'r3' }));
+  await arrive(page, sheet(data, 's3', 'm4', [g(11, 7)], { code: 'zzzzzzzzzzzzzzzzzzzzzzzzzz' }));
+  for (const id of ['s1', 's2', 's3']) await status(page, id, 'review');
+  assert.deepStrictEqual(await page.evaluate(() => window.__store.matches.filter((m) => m.status === 'completed').length), 2);
+  await page.click(act('ref-use', '[data-id="s3"]'));
+  await status(page, 's3', 'applied');
+  assert.strictEqual(await page.locator(act('ref-use', '[data-id="s1"]')).count(), 0, 'điểm sai luật thì không dùng được');
+}, { data: setup() });
+check('mất câu trả lời khi ghi: không cộng Elo hai lần, màn hình vẫn cập nhật', async (page) => {
+  await openTour(page);
+  await page.evaluate(() => { window.__loseReply = true; });
+  await arrive(page, sheet(sampleData(), 's1', 'm2', [g(11, 7)]));
+  await status(page, 's1', 'applied');
+  await page.waitForFunction(() => matches.find((x) => x.id === 'm2').status === 'completed');
+  assert.strictEqual(await page.evaluate(() => window.__writes.filter((w) => w.col === 'players').length), 4);
+}, { data: setup() });
+check('máy admin khác ghi trước: máy này cập nhật theo, không báo lỗi', async (page) => {
+  await openTour(page);
+  await arrive(page, sheet(sampleData(), 's1', 'm2', [g(11, 7)], { status: 'review' }));
+  await page.waitForSelector(act('ref-use'));
+  await page.evaluate(() => {
+    Object.assign(window.__store.matches.find((m) => m.id === 'm2'), { status: 'completed', score_a: 11, score_b: 7, winner_id: 'r0', score_sheet_id: 's1', games: [{ a: 11, b: 7 }] });
+    window.__store.score_sheets[0].status = 'applied';
+    window.__push();
+  });
+  await page.waitForFunction(() => matches.find((x) => x.id === 'm2').status === 'completed');
+}, { data: setup() });
+check('đang gõ điểm trận khác thì phiếu tới không làm mất chữ', async (page) => {
+  await page.evaluate(() => goPage('scores'));
+  const input = '.mrow[data-id="m3"] .score-input';
+  await page.locator(input).first().fill('8');
+  await arrive(page, sheet(sampleData(), 's1', 'm2', [g(11, 7)]));
+  await status(page, 's1', 'applied');
+  await page.waitForFunction(() => matches.find((x) => x.id === 'm2').status === 'completed');
+  assert.strictEqual(await page.locator(input).first().inputValue(), '8');
+  assert.ok(await page.evaluate(() => document.activeElement.matches('.score-input')), 'con trỏ vẫn ở ô điểm');
+}, { data: setup() });
+check('danh sách của trọng tài theo kịp kết quả và giờ mới, chỉ ghi phần đổi', async (page) => {
+  await page.waitForFunction(() => Object.keys(window.__store.referee_boards[0].matches).length === 6);
+  await page.evaluate(() => { window.__writes.length = 0; matches.find((m) => m.id === 'm3').court_number = 5; return RefereeUI.sync(); });
+  const [write] = await page.evaluate(() => window.__writes.filter((w) => w.col === 'referee_boards'));
+  assert.deepStrictEqual(Object.keys(write.data), ['matches.m3']);
+  assert.strictEqual(await page.evaluate(() => window.__store.referee_boards[0].matches.m3.court), 5);
+  await page.evaluate(async () => { window.__writes.length = 0; await loadAll(); await RefereeUI.sync(); });
+}, { data: setup() });
+check('chưa cập nhật quy tắc Firebase: báo rõ, phần khác vẫn chạy', async (page) => {
+  await page.evaluate(() => { window.__denied.push('referee_boards', 'score_sheets'); return loadAll(); });
+  await openTour(page);
+  assert.match(await page.innerText('#tour-referee'), /quy tắc Firebase/);
+  assert.ok(await page.locator('.mrow').count());
+}, { data: setup() });
+check('nhập điểm tay như trước, không dính phiếu cũ', async (page) => {
+  await page.evaluate(() => commitScoreAndEloTransaction('m2', 11, 4));
+  const m = await match(page, 'm2');
+  assert.deepStrictEqual([m.score_a, m.games, m.score_sheet_id], [11, null, null]);
+}, { data: setup() });
+check('tên trọng tài và chữ ký lạ không chạy thành mã', async (page) => {
+  await openTour(page);
+  await arrive(page, sheet(sampleData(), 's1', 'm2', [g(11, 7)], { referee: '<img src=x onerror="window.hacked=1">', signature: 'data:image/svg+xml;base64,AAAA' }));
+  await status(page, 's1', 'applied');
+  await page.click(act('ref-sheet', '[data-id="m2"]'));
+  await page.waitForFunction(() => /onerror/.test(document.getElementById('referee-body').innerText));
+  assert.strictEqual(await page.locator('#referee-body img').count(), 0);
+  assert.strictEqual(await page.evaluate(() => window.hacked), undefined);
+}, { data: setup() });
+[375, 768, 1280, 1920].forEach((width) => check(`ở ${width}px: không tràn ngang, nút đủ 44px`, async (page) => {
+  await openTour(page);
+  await page.waitForSelector(act('ref-dismiss'));
+  const shot = (name) => process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, `aref-${name}-${width}.png`) });
+  const small = () => page.$$eval('#tour-referee button, #modal-referee.open .modal-body button', (all) => all.filter((b) => b.offsetHeight < 44).map((b) => b.innerText));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepStrictEqual(await small(), []);
+  await shot('trang');
+  await page.click(act('ref-open'));
+  await page.waitForSelector('#modal-referee.open svg');
+  assert.ok(await page.evaluate(() => { const m = document.querySelector('#modal-referee .modal-body'); return m.scrollWidth <= m.clientWidth; }));
+  assert.deepStrictEqual(await small(), []);
+  await shot('ma');
+}, { width, height: 900, data: setup((d) => d.score_sheets.push(sheet(d, 's1', 'm0', [g(5, 11)], { status: 'review', review_reason: 'Trận này đã có kết quả.' }))) }));
+
+(async () => {
+  let failed = 0;
+  const total = tests.length;
+  await Promise.all([1, 2, 3, 4, 5, 6].map(async () => {
+    for (let t = tests.shift(); t; t = tests.shift()) {
+      let session;
+      try {
+        session = await openAdmin(Object.assign({ width: 1280, height: 900 }, t.options));
+        await t.fn(session.page);
+        assert.deepStrictEqual(session.errors, []);
+      } catch (e) { failed++; console.log(`FAIL: ${t.name} — ${e.message.slice(0, 500)}`); }
+      if (session) await session.close();
+    }
+  }));
+  await closeBrowser();
+  console.log(`${total - failed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();

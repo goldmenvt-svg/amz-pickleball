@@ -4,7 +4,7 @@
 /* global document, setTimeout, clearTimeout, TourUI, tournaments, events, groups, matches, registrations, currentTournamentId:writable, _fsdb, _scoreDrafts, esc, toast, showToastError,
    getTeamName, waitingTeamLabel, roundLabelVi, formatDateDMY, eventsOfTournament, activeTournament, eventWaitingForKnockout, findScheduleConflicts, reloadAfterRemoteChange,
    scoreSideHTML, rememberScoreDraft, submitScore, matchHit, foundText, groupTableHTML, knockoutHTML, focusSelectors, restoreFocus, refreshTournamentPage,
-   showLoading, planSchedule, minutesOf, timeOfMinutes, getEventSettings, advancingRanks, matchState, MATCH_STATE_LABELS, matchSections, filterMatches, sortByTime, timeInputMode, scheduledTime, eventPodium */
+   showLoading, planSchedule, minutesOf, timeOfMinutes, getEventSettings, advancingRanks, matchState, MATCH_STATE_LABELS, matchSections, matchGames, refGamesText, filterMatches, sortByTime, timeInputMode, scheduledTime, eventPodium */
 
 var MATCH_FILTERS = [['all', 'Tất cả'], ['pending', 'Chưa đấu'], ['done', 'Đã xong']];
 var SCHEDULE_FIELDS = { court: { column: 'court_number', label: 'sân' }, time: { column: 'scheduled_time', label: 'giờ' } };
@@ -120,7 +120,15 @@ function matchRowHTML(match, options) {
     '<div class="mrow-body"><div class="mrow-teams">' + side('a', match.team_a_id, match.score_a) + side('b', match.team_b_id, match.score_b) + '</div>' +
     (editable || ready ? '<div class="mrow-side">' + (editable ? scheduleFieldsHTML(match, versus) : '') +
       (ready ? '<button type="button" class="btn btn-primary" data-action="row-score" data-id="' + esc(match.id) + '" data-prefix="' + options.prefix + '" aria-label="' + esc('Lưu điểm trận ' + versus) + '">Lưu điểm</button>' : '') + '</div>' : '') + '</div>' +
+    (done ? resultNoteHTML(match) : '') +
     (editable ? '<div class="mrow-note">' + scheduleNoteHTML(match, options.conflicts) + '</div>' : '') + '</article>';
+}
+
+// Points of each game and the referee's sheet, when the match has them.
+function resultNoteHTML(match) {
+  var games = matchGames(match), sheet = match.score_sheet_id;
+  return games.length || sheet ? '<div class="mrow-games">' + (games.length ? '<span>Các game: ' + esc(refGamesText(games)) + '</span>' : '') +
+    (sheet ? '<button type="button" class="btn btn-outline" data-action="ref-sheet" data-id="' + esc(match.id) + '">Phiếu điểm</button>' : '') + '</div>' : '';
 }
 
 // ---- Courts and times ----

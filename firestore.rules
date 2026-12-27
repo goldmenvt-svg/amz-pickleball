@@ -68,6 +68,60 @@ service cloud.firestore {
           && optPhoto(d, 'partner_photo');
     }
 
+    // Phiếu điểm trọng tài gửi từ trong-tai.html, không đăng nhập. Người gửi phải có mã QR còn hiệu lực,
+    // và trận cùng hai đội phải có trong danh sách của mã đó. Admin tính lại kết quả từ điểm từng game.
+    function isValidGame(g) {
+      return g is map && g.keys().hasOnly(['a','b','first_a','first_b','to_a','to_b','tw_a','tw_b'])
+          && g.a is int && g.a >= 0 && g.a <= 99
+          && g.b is int && g.b >= 0 && g.b <= 99
+          && (g.first_a == null || g.first_a in [0, 1])
+          && (g.first_b == null || g.first_b in [0, 1])
+          && g.to_a in [0, 1, 2, 3] && g.to_b in [0, 1, 2, 3]
+          && g.tw_a in [0, 1, 2] && g.tw_b in [0, 1, 2];
+    }
+
+    function isValidScoreSheet() {
+      let d = request.resource.data;
+      return d.keys().hasOnly([
+               'code','match_id','team_a_id','team_b_id','target','win_by_two','games',
+               'referee','signature','status','created_at'
+             ])
+          && d.status == 'new'
+          && d.target in [11, 15, 21]
+          && d.win_by_two is bool
+          && d.games is list && d.games.size() >= 1 && d.games.size() <= 3
+          && isValidGame(d.games[0])
+          && (d.games.size() < 2 || isValidGame(d.games[1]))
+          && (d.games.size() < 3 || isValidGame(d.games[2]))
+          && d.referee is string && d.referee.size() > 0 && d.referee.size() <= 60
+          && (d.signature == null || (d.signature is string && d.signature.size() <= 60000
+              && d.signature.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$')))
+          && d.created_at is string && d.created_at.size() < 40
+          && d.code is string && d.code.matches('^[a-z2-7]{26}$')
+          && d.match_id is string
+          && isMatchOfBoard(d, get(/databases/$(database)/documents/referee_boards/$(d.code)).data.matches);
+    }
+
+    function isMatchOfBoard(d, list) {
+      return d.match_id in list
+          && list[d.match_id].team_a_id == d.team_a_id
+          && list[d.match_id].team_b_id == d.team_b_id;
+    }
+
+    // Danh sách trận cho trọng tài. Ai biết mã (tên tài liệu, 130 bit ngẫu nhiên) thì đọc được; không ai
+    // ngoài admin liệt kê được các mã. Không chứa SĐT, email.
+    match /referee_boards/{code} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+
+    // Trọng tài chỉ tạo phiếu và đọc lại đúng phiếu mình biết id (để biết đã vào bảng đấu chưa).
+    match /score_sheets/{sheetId} {
+      allow get: if true;
+      allow create: if isAdmin() || (sheetId.matches('^[a-z2-7]{26}$') && isValidScoreSheet());
+      allow list, update, delete: if isAdmin();
+    }
+
     match /videos/{videoId} {
       allow read, write: if isAdmin();
     }

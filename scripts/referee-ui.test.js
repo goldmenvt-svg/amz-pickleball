@@ -1,0 +1,242 @@
+// Trang trọng tài trên trình duyệt thật, máy chủ Firestore giả. Không gọi máy chủ thật.
+/* global window, document, innerWidth */
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+const core = require('../js/referee-core.js');
+
+const ROOT = path.join(__dirname, '..');
+const CODE = 'abcdefghijklmnopqrstuvwxyz';
+const MATCHES = {
+  m1: { event: 'Đôi nam 3.6', place: 'Bảng A', court: 3, time: '2030-01-05T10:30', number: 1, team_a_id: 'ta', team_b_id: 'tb', names_a: ['An', 'Bình'], names_b: ['Cường', 'Đức'], done: false },
+  m2: { event: 'Đơn nữ', place: 'Bán kết', court: 4, time: null, number: null, team_a_id: 'tc', team_b_id: 'td', names_a: ['Hà'], names_b: ['Lan'], done: false },
+  m3: { event: 'Đôi nam 3.6', place: 'Bảng A', court: 3, time: null, number: 2, team_a_id: 'ta', team_b_id: 'te', names_a: ['An', 'Bình'], names_b: ['Giang', 'Khoa'], done: true },
+};
+const act = (name, extra = '') => `[data-act="${name}"]${extra}`;
+const tests = [];
+const check = (name, fn, width = 375) => tests.push({ name, fn, width });
+
+async function open(browser, width) {
+  const context = await browser.newContext({ viewport: { width, height: 812 }, hasTouch: true, serviceWorkers: 'block' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  const server = { online: true, loseReply: false, boards: { [CODE]: { name: 'Giải mẫu', date: '05/01/2030', matches: MATCHES } }, sheets: {}, posts: 0 };
+  const errors = [], dialogs = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => { dialogs.push(d.message()); d.accept(); });
+  await context.route('**/*', async (route) => {
+    const req = route.request(), url = new URL(req.url());
+    if (url.hostname === 'amz.test') {
+      const file = path.join(ROOT, url.pathname);
+      if (!/^\/(trong-tai\.html|js\/referee(-core)?\.js)$/.test(url.pathname)) return route.fulfill({ status: 404, body: '' });
+      return route.fulfill({ contentType: url.pathname.endsWith('.js') ? 'text/javascript; charset=utf-8' : 'text/html; charset=utf-8', body: fs.readFileSync(file, 'utf8') });
+    }
+    if (url.hostname !== 'firestore.googleapis.com') return route.abort();
+    if (!server.online) return route.abort('internetdisconnected');
+    const parts = url.pathname.split('/documents/')[1].split('/');
+    const reply = (doc) => (doc ? route.fulfill({ json: { fields: core.refToFirestore(doc).mapValue.fields } }) : route.fulfill({ status: 404, json: {} }));
+    if (req.method() === 'GET') return reply((parts[0] === 'referee_boards' ? server.boards : server.sheets)[parts[1]]);
+    const id = url.searchParams.get('documentId'), sheet = core.refFromFirestore({ mapValue: { fields: req.postDataJSON().fields } });
+    server.posts++;
+    const board = server.boards[sheet.code];
+    if (server.sheets[id] || !board || !board.matches[sheet.match_id]) return route.fulfill({ status: 403, json: {} });
+    server.sheets[id] = sheet;
+    if (server.loseReply) { server.loseReply = false; return route.abort('connectionreset'); }
+    return reply(sheet);
+  });
+  await page.goto('http://amz.test/trong-tai.html#' + CODE);
+  await page.waitForSelector('h1');
+  return { page, server, errors, dialogs, context };
+}
+const start = async (page) => { await page.fill('#ref-name', 'Trọng tài mẫu'); await page.click(act('name')); await page.waitForSelector('.match'); };
+const points = async (page, a, b) => {
+  for (let i = 0; i < Math.max(a, b); i++) {
+    if (i < b) await page.click(act('point', '[data-side="b"][data-by="1"]'));
+    if (i < a) await page.click(act('point', '[data-side="a"][data-by="1"]'));
+  }
+};
+const toScore = async (page, id = 'm1') => {
+  await page.click(act('match', `[data-id="${id}"]`));
+  await page.click(act('setup-done'));
+  if (id === 'm1') {
+    await page.click(act('first', '[data-side="a"][data-index="1"]'));
+    await page.click(act('first', '[data-side="b"][data-index="0"]'));
+    await page.click(act('place-done'));
+  }
+};
+const sign = async (page) => {
+  const box = await page.locator('#ref-sign').boundingBox();
+  await page.mouse.move(box.x + 30, box.y + 60);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 160, box.y + 110, { steps: 6 });
+  await page.mouse.up();
+};
+const sent = (page) => page.waitForFunction(() => /Đã gửi, chờ/.test(document.body.innerText));
+const text = (page) => page.innerText('#app');
+
+check('trận 1 game: chấm, ký, gửi đủ thông tin', async ({ page, server, dialogs }) => {
+  await start(page);
+  assert.ok(!/Giang/.test(await text(page)), 'trận đã có kết quả không hiện');
+  await toScore(page);
+  assert.match(await text(page), /1Bình\s*2An/, 'ô 1 đứng trước');
+  assert.ok(await page.isDisabled(act('game-done')));
+  await points(page, 6, 4);
+  assert.match(await text(page), /đổi sân/);
+  await page.click(act('tick', '[data-field="to_a"][data-n="1"]'));
+  await points(page, 5, 3);
+  assert.ok(await page.isDisabled(act('point', '[data-side="a"][data-by="1"]')), 'đủ điểm thì không cộng thêm');
+  await page.click(act('game-done'));
+  await page.click(act('to-sign'));
+  await sign(page);
+  await page.click(act('submit'));
+  await sent(page);
+  assert.match(dialogs.pop(), /đánh 1 game\. An - Bình thắng 11–7\. Lưu\?/);
+  const [sheet] = Object.values(server.sheets);
+  assert.deepStrictEqual(core.refSheetResult(sheet), { ok: true, a: 11, b: 7, games: [{ a: 11, b: 7 }] });
+  assert.deepStrictEqual([sheet.match_id, sheet.team_a_id, sheet.team_b_id, sheet.referee, sheet.status, sheet.games[0].first_a, sheet.games[0].first_b, sheet.games[0].to_a], ['m1', 'ta', 'tb', 'Trọng tài mẫu', 'new', 1, 0, 1]);
+  assert.ok(core.refSafeSignature(sheet.signature) && sheet.signature.length < 60000);
+  assert.strictEqual(await page.locator(act('match', '[data-id="m1"]')).count(), 0, 'trận vừa gửi không còn trong danh sách');
+});
+check('trận 3 game: 1–1 thì phải đánh game 3, tỷ số là số game thắng', async ({ page, server, dialogs }) => {
+  await start(page);
+  await toScore(page);
+  await points(page, 11, 9);
+  await page.click(act('game-done'));
+  await page.click(act('next-game'));
+  await page.click(act('place-done'));
+  await points(page, 2, 11);
+  await page.click(act('game-done'));
+  assert.strictEqual(await page.locator(act('to-sign')).count(), 0);
+  await page.click(act('next-game'));
+  await page.click(act('place-done'));
+  await points(page, 10, 10);
+  await points(page, 2, 0);
+  await page.click(act('game-done'));
+  assert.strictEqual(await page.locator(act('next-game')).count(), 0);
+  await page.click(act('to-sign'));
+  await page.click(act('submit'));
+  await sent(page);
+  assert.match(dialogs.pop(), /thắng 2–1 \(11–9, 2–11, 12–10\)/);
+  const [sheet] = Object.values(server.sheets);
+  assert.deepStrictEqual([core.refSheetResult(sheet).a, core.refSheetResult(sheet).b, sheet.signature], [2, 1, null]);
+});
+check('đánh đơn: không hỏi ô 1, ô 2', async ({ page }) => {
+  await start(page);
+  await toScore(page, 'm2');
+  assert.strictEqual(await page.locator('.points').count(), 2);
+});
+check('hoàn tác, bớt điểm, và không âm', async ({ page }) => {
+  await start(page);
+  await toScore(page);
+  const minus = act('point', '[data-side="a"][data-by="-1"]');
+  assert.ok(await page.isDisabled(minus));
+  await points(page, 3, 0);
+  await page.click(minus);
+  assert.strictEqual(await page.locator('.points').first().innerText(), '2');
+  await page.click(act('undo'));
+  assert.strictEqual(await page.locator('.points').first().innerText(), '3');
+});
+check('đóng trang giữa trận rồi mở lại: còn nguyên điểm, kể cả mất mạng', async ({ page, server }) => {
+  await start(page);
+  await toScore(page);
+  await points(page, 5, 2);
+  server.online = false;
+  await page.reload();
+  await page.waitForSelector('.points');
+  assert.deepStrictEqual(await page.locator('.points').allInnerTexts(), ['5', '2']);
+});
+check('mất mạng khi lưu: phiếu chờ, có mạng thì tự gửi một lần', async ({ page, server }) => {
+  await start(page);
+  await toScore(page);
+  await points(page, 11, 0);
+  server.online = false;
+  await page.click(act('game-done'));
+  await page.click(act('to-sign'));
+  await page.click(act('submit'));
+  await page.waitForFunction(() => /Chưa gửi/.test(document.body.innerText));
+  await page.reload();
+  await page.waitForFunction(() => /Chưa gửi/.test(document.body.innerText));
+  server.online = true;
+  server.loseReply = true;
+  await page.evaluate(() => window.dispatchEvent(new window.Event('online')));
+  await page.waitForTimeout(400);
+  assert.match(await text(page), /Chưa gửi/, 'mất câu trả lời thì vẫn coi là chưa gửi');
+  await page.evaluate(() => window.dispatchEvent(new window.Event('online')));
+  await sent(page);
+  assert.strictEqual(Object.keys(server.sheets).length, 1);
+});
+check('trạng thái phiếu đổi theo ban tổ chức', async ({ page, server }) => {
+  await start(page);
+  await toScore(page);
+  await points(page, 11, 0);
+  await page.click(act('game-done'));
+  await page.click(act('to-sign'));
+  await page.click(act('submit'));
+  await sent(page);
+  Object.values(server.sheets)[0].status = 'applied';
+  await page.evaluate(() => window.dispatchEvent(new window.Event('online')));
+  await page.waitForFunction(() => /Đã vào bảng đấu/.test(document.body.innerText));
+});
+check('đổi mã: báo rõ, phiếu đang chấm không mất', async ({ page, server }) => {
+  await start(page);
+  await toScore(page);
+  await points(page, 11, 0);
+  delete server.boards[CODE];
+  await page.click(act('game-done'));
+  await page.click(act('to-sign'));
+  await page.click(act('submit'));
+  await page.waitForFunction(() => /Không gửi được/.test(document.body.innerText));
+  await page.click(act('reload'));
+  await page.waitForFunction(() => /không còn dùng được/.test(document.body.innerText));
+  assert.match(await text(page), /11–0/);
+});
+check('lọc sân và tìm không dấu', async ({ page }) => {
+  await start(page);
+  await page.click(act('court', '[data-court="4"]'));
+  assert.strictEqual(await page.locator('.match').count(), 1);
+  await page.click(act('court', '[data-court=""]'));
+  await page.fill('#ref-search', 'cuong');
+  assert.match(await page.innerText('.match'), /Cường - Đức/);
+  assert.strictEqual(await page.locator('.match').count(), 1);
+});
+check('tên lạ không chạy thành mã', async ({ page, server }) => {
+  server.boards[CODE] = JSON.parse(JSON.stringify(server.boards[CODE]));
+  server.boards[CODE].matches.m1.names_a[0] = '<img src=x onerror="window.hacked=1">';
+  await page.reload();
+  await page.waitForSelector('#ref-name');
+  await start(page);
+  await toScore(page);
+  assert.strictEqual(await page.evaluate(() => window.hacked), undefined);
+  assert.strictEqual(await page.locator('main img').count(), 0);
+});
+[320, 375, 768, 1280].forEach((width) => check(`ở ${width}px: không tràn ngang, nút đủ 44px`, async ({ page }) => {
+  await start(page);
+  const fits = async (where) => {
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), where + ' tràn ngang');
+    assert.deepStrictEqual(await page.$$eval('button', (all) => all.filter((b) => b.offsetHeight < 44 || b.offsetWidth < 44).map((b) => b.innerText)), [], where);
+  };
+  await fits('chọn trận');
+  await toScore(page);
+  await points(page, 10, 10);
+  await points(page, 3, 3);
+  await fits('chấm điểm');
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `ref-${width}.png`), fullPage: true });
+}, width));
+
+(async () => {
+  const browser = await chromium.launch();
+  let failed = 0;
+  const queue = tests.slice();
+  await Promise.all([1, 2, 3, 4].map(async () => {
+    for (let t = queue.shift(); t; t = queue.shift()) {
+      const env = await open(browser, t.width);
+      try { await t.fn(env); assert.deepStrictEqual(env.errors, []); } catch (e) { failed++; console.log(`FAIL: ${t.name} — ${e.message.slice(0, 400)}`); }
+      await env.context.close();
+    }
+  }));
+  await browser.close();
+  console.log(`${tests.length - failed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();

@@ -53,10 +53,15 @@ function sampleData() {
 // window.__beforeCommit runs once just before the next batch or transaction; window.__loseReply makes the
 // next transaction commit, lose the answer and run again, as the real SDK does. window.__delay (ms) slows
 // every write. Queries return documents by id, not in the order they were added.
+// window.__push() tells the live listeners about a direct edit of the store; window.__denied lists the
+// collections whose rules are not published yet.
 function firebaseStub(store) {
   window.__writes = [];
   window.__store = store;
   window.__offline = false;
+  window.__denied = window.__denied || [];
+  const listeners = [];
+  window.__push = () => listeners.forEach((tell) => setTimeout(tell, 0));
   let nextId = 0;
   const slow = () => window.__delay && new Promise((resolve) => setTimeout(resolve, window.__delay));
   const online = () => { if (window.__offline) throw new Error('mất mạng (giả lập)'); };
@@ -67,7 +72,11 @@ function firebaseStub(store) {
   const apply = ({ op, ref, data }) => {
     window.__writes.push({ op, col: ref.col, id: ref.id, data });
     const row = find(ref);
-    if (op === 'update') Object.assign(row, data);
+    if (op === 'update') Object.keys(data).forEach((key) => {
+      const steps = key.split('.'), last = steps.pop();
+      const target = steps.reduce((o, k) => (o[k] = o[k] || {}), row);
+      if (steps.length && data[key] === 'deleted') delete target[last]; else target[last] = data[key];
+    });
     else {
       if (row) rows(ref.col).splice(rows(ref.col).indexOf(row), 1);
       if (op !== 'delete') rows(ref.col).push(Object.assign({}, data, { id: ref.id }));
@@ -78,6 +87,7 @@ function firebaseStub(store) {
     if (ops.length > 500) throw new Error('quá 500 lần ghi');
     ops.forEach(({ op, ref }) => { if (op === 'update' && !find(ref)) throw new Error('No document to update: ' + ref.col + '/' + ref.id); });
     ops.forEach(apply);
+    window.__push();
   };
   const docRef = (col, id) => {
     const ref = {
@@ -93,10 +103,23 @@ function firebaseStub(store) {
   const query = (col, matches) => ({
     limit() { return this; },
     where: (field, op, value) => {
-      if (op !== '==') throw new Error('where chỉ hỗ trợ ==');
-      return query(col, (row) => matches(row) && row[field] === value);
+      if (op !== '==' && op !== 'in') throw new Error('where chỉ hỗ trợ == và in');
+      return query(col, (row) => matches(row) && (op === 'in' ? value.includes(row[field]) : row[field] === value));
     },
-    get: async () => { online(); return { docs: rows(col).filter(matches).sort((a, b) => (a.id < b.id ? -1 : 1)).map((row) => ({ id: row.id, ref: docRef(col, row.id), data: () => withoutId(row) })) }; },
+    onSnapshot(next, fail) {
+      let last = null;
+      const tell = () => {
+        if (window.__denied.includes(col)) { listeners.splice(listeners.indexOf(tell), 1); fail(new Error('permission-denied')); return; }
+        this.get().then((snap) => {
+          const now = JSON.stringify(snap.docs.map((d) => [d.id, d.data()]));
+          if (now !== last) { last = now; next(snap); }
+        }, () => {});
+      };
+      listeners.push(tell);
+      setTimeout(tell, 0);
+      return () => listeners.splice(listeners.indexOf(tell), 1);
+    },
+    get: async () => { online(); if (window.__denied.includes(col)) throw new Error('permission-denied'); return { docs: rows(col).filter(matches).sort((a, b) => (a.id < b.id ? -1 : 1)).map((row) => ({ id: row.id, ref: docRef(col, row.id), data: () => withoutId(row) })) }; },
   });
   const collection = (col) => Object.assign(query(col, () => true), {
     doc: (id) => docRef(col, id || 'new' + nextId++),
@@ -147,7 +170,7 @@ async function openAdmin({ width, height, data, drawCoreStatus = 200 }) {
   await page.route('**/*', (route) => {
     const url = route.request().url();
     if (url === 'http://amz.test/admin.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(ADMIN_HTML, 'utf8') });
-    const script = /^http:\/\/amz\.test\/js\/(admin-(?:draw-core|tournament|bracket|matches)\.js)$/.exec(url);
+    const script = /^http:\/\/amz\.test\/js\/(admin-(?:draw-core|tournament|bracket|matches|qr|referee)\.js|referee-core\.js)$/.exec(url);
     if (script) {
       const status = script[1] === 'admin-draw-core.js' ? drawCoreStatus : 200;
       return route.fulfill({ status, contentType: 'text/javascript; charset=utf-8', body: status === 200 ? fs.readFileSync(path.join(SCRIPTS, script[1]), 'utf8') : '' });

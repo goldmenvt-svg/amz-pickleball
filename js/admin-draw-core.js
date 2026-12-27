@@ -325,19 +325,33 @@ function getLoserAdvancement(match, winnerId) {
 }
 
 // Group standings: wins, then head-to-head (two-way tie), point difference, points scored, id.
+// The games of a match scored as games won (2-1); [] for a match of one game.
+// Games left over from a corrected result no longer agree with the score and are ignored.
+function matchGames(match) {
+  var games = Array.isArray(match.games) ? match.games : [], wins = { a: 0, b: 0 };
+  games.forEach(function(g) { wins[g.a > g.b ? 'a' : 'b']++; });
+  return games.length > 1 && wins.a === match.score_a && wins.b === match.score_b ? games : [];
+}
+
+// Points of a match for the difference column.
+function matchPoints(match) {
+  return matchGames(match).reduce(function(sum, g) { return { a: sum.a + g.a, b: sum.b + g.b }; }, matchGames(match).length ? { a: 0, b: 0 } : { a: match.score_a || 0, b: match.score_b || 0 });
+}
+
 function calcGroupStandings(regs, gMatches) {
   var map = {};
   (regs || []).forEach(function(r) { map[r.id] = { regId: r.id, wins: 0, losses: 0, ptsFor: 0, ptsAgainst: 0 }; });
   var done = (gMatches || []).filter(function(m) { return m.status === 'completed'; });
   done.forEach(function(m) {
+    var points = matchPoints(m);
     if (map[m.team_a_id]) {
-      map[m.team_a_id].ptsFor += m.score_a || 0;
-      map[m.team_a_id].ptsAgainst += m.score_b || 0;
+      map[m.team_a_id].ptsFor += points.a;
+      map[m.team_a_id].ptsAgainst += points.b;
       if (m.winner_id === m.team_a_id) map[m.team_a_id].wins++; else map[m.team_a_id].losses++;
     }
     if (map[m.team_b_id]) {
-      map[m.team_b_id].ptsFor += m.score_b || 0;
-      map[m.team_b_id].ptsAgainst += m.score_a || 0;
+      map[m.team_b_id].ptsFor += points.b;
+      map[m.team_b_id].ptsAgainst += points.a;
       if (m.winner_id === m.team_b_id) map[m.team_b_id].wins++; else map[m.team_b_id].losses++;
     }
   });
