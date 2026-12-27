@@ -2,7 +2,7 @@
 // Browser tests for the tournament page of admin.html against an in-memory Firebase stand-in.
 // Usage: node scripts/admin-tournament-ui.test.js
 
-/* global window, document, innerWidth, goPage, matches, registrations, events, openTournamentPage, openTournamentWizard, openEventModal, saveEvent, MatchesUI, TourUI, goStep, closeModal, openReg2Modal, renderRegistrations2, sessionStorage, loadAll */
+/* global window, tournaments, document, innerWidth, goPage, matches, registrations, events, openTournamentPage, openTournamentWizard, openEventModal, saveEvent, MatchesUI, TourUI, goStep, closeModal, openReg2Modal, renderRegistrations2, sessionStorage, loadAll */
 
 const assert = require('assert');
 const { openAdmin, closeBrowser, sampleData } = require('./helpers/admin-page');
@@ -335,7 +335,7 @@ const slotTexts = (page) => page.$$eval('.slot', (els) => els.map((e) => e.query
     await settle(page);
     const [w] = await writes(page, 'registrations');
     assert.deepStrictEqual([w.data.event_id, w.data.player_1_id, w.data.player_2_id, w.data.status, w.data.payment_status, w.data.checkin_status], ['e1', 'p8', 'p9', 'confirmed', 'pending', 'pending']);
-    assert.match(await page.innerText('#tour-teams'), /Đặng Thị Mỹ \/ Lý Hải/);
+    assert.match(await page.innerText('#tour-teams'), /Đặng Thị Mỹ - Lý Hải/);
     assert.strictEqual(await page.isVisible('#modal-team'), false);
   });
   check('VĐV đã có đội trong nội dung: không chọn được, nêu tên đội', freeData, async (page) => {
@@ -343,7 +343,7 @@ const slotTexts = (page) => page.$$eval('.slot', (els) => els.map((e) => e.query
     await page.fill('#team-q-0', 'nguyen van an');
     const option = page.locator('#modal-team .pick-option').first();
     assert.ok(await option.isDisabled());
-    assert.match(await option.innerText(), /Đã có trong đội Nguyễn Văn An \/ Trần Thị Bình/);
+    assert.match(await option.innerText(), /Đã có trong đội Nguyễn Văn An - Trần Thị Bình/);
     await page.keyboard.press('Enter');
     assert.strictEqual(await page.locator('#modal-team .pick-chosen').count(), 0);
   });
@@ -801,6 +801,122 @@ const slotTexts = (page) => page.$$eval('.slot', (els) => els.map((e) => e.query
     const last = await page.$$eval('#kslot-1 option', (els) => els.map((e) => e.value).filter((v) => /^r5g/.test(v)).pop());
     await page.selectOption('#kslot-1', last);
     assert.strictEqual(await page.inputValue('#kslot-1'), last);
+  });
+  const LIST = 'BẢNG A - Sân 3\nA1 Người 0 - Người 1\nA2 Người 3 - Người 2\nBẢNG B - Sân 4\nB1 Người 4 - Người 5\nB2 Lê Mới - Trần Mới';
+  const readMyList = async (page, text) => {
+    await page.click(act('list-open'));
+    await page.fill('#list-text', text);
+    await page.click(act('list-read'));
+  };
+  check('tải bản chia: đội có sẵn vào đúng bảng, đội mới được thêm, sân được ghi vào trận', teamsData(3, { format: 'groups_knockout' }), async (page) => {
+    await openTour(page, 'bracket');
+    await readMyList(page, LIST);
+    assert.match(await page.innerText('#group-list'), /2 bảng · 4 đội[\s\S]*1 đội mới/);
+    assert.strictEqual((await writes(page)).length, 0, 'xem trước không lưu gì');
+    await page.click(act('list-use'));
+    await settle(page);
+    assert.deepStrictEqual(await slotTexts(page), ['Người 0 - Người 1', 'Người 2 - Người 3', 'Người 4 - Người 5', 'Lê Mới - Trần Mới']);
+    assert.strictEqual((await writes(page, 'players')).length, 2);
+    await confirmDraw(page);
+    const r = await page.evaluate(() => window.__store.matches.map((m) => m.court_number).sort());
+    assert.deepStrictEqual(r, [3, 4]);
+  });
+  check('tải bản chia: chưa có đội nào vẫn dùng được', teamsData(0, { format: 'groups_knockout' }), async (page) => {
+    await openTour(page, 'bracket');
+    await readMyList(page, LIST);
+    await page.click(act('list-use'));
+    await settle(page);
+    assert.strictEqual((await slotTexts(page)).length, 4);
+  });
+  check('tải bản chia: tên viết khác thì chọn được đội đã đăng ký, không tạo trùng', teamsData(4, { format: 'groups_knockout' }), async (page) => {
+    await openTour(page, 'bracket');
+    await readMyList(page, LIST);
+    assert.strictEqual(await page.isDisabled(act('list-use')), true);
+    assert.match(await page.innerText('#group-list'), /Người 6 - Người 7/);
+    await page.selectOption('#group-list select', 'r3');
+    await page.click(act('list-use'));
+    await settle(page);
+    assert.strictEqual((await writes(page)).length, 0);
+    assert.strictEqual((await slotTexts(page))[3], 'Người 6 - Người 7');
+  });
+  check('tải bản chia: sửa chữ sau khi đọc thì phải đọc lại mới dùng được', teamsData(3, { format: 'groups_knockout' }), async (page) => {
+    await openTour(page, 'bracket');
+    await readMyList(page, LIST);
+    await page.fill('#list-text', LIST.replace('Sân 4', 'Sân 8'));
+    assert.strictEqual(await page.isDisabled(act('list-use')), true);
+    await page.click(act('list-read'));
+    assert.strictEqual(await page.isDisabled(act('list-use')), false);
+    assert.match(await page.innerText('#group-list'), /Bảng B · Sân 8/);
+  });
+  check('tải bản chia: đội chưa xác nhận thì không cho dùng', teamsData(3, { format: 'groups_knockout' }, () => ({ status: 'pending' })), async (page) => {
+    await openTour(page, 'bracket');
+    await readMyList(page, LIST);
+    assert.match(await page.innerText('#group-list'), /chưa xác nhận/);
+    assert.strictEqual(await page.isDisabled(act('list-use')), true);
+  });
+  check('tải bản chia: đọc tệp, và ở 375px không tràn, nút đủ 44px', Object.assign({}, phone, teamsData(3, { format: 'groups_knockout' })), async (page) => {
+    await openTour(page, 'bracket');
+    await page.click(act('list-open'));
+    await page.setInputFiles('#list-file', { name: 'chia.txt', mimeType: 'text/plain', buffer: Buffer.from(LIST) });
+    await page.waitForSelector(act('list-use'));
+    assert.strictEqual(await noOverflow(page), true);
+    const small = await page.$$eval('#group-list button, #group-list .imp-file-btn, #group-list select', (els) => els.filter((e) => e.offsetHeight < 44).map((e) => e.outerHTML.slice(0, 80)));
+    assert.deepStrictEqual(small, []);
+  });
+  check('tự xếp lịch: xem trước không lưu, bấm lưu thì mọi trận có sân và giờ', Object.assign({}, phone, teamsData(8, { format: 'groups_knockout' })), async (page) => {
+    await draw(page);
+    await confirmDraw(page);
+    await openTour(page, 'schedule');
+    await page.click(act('auto-open'));
+    const cell = await page.innerText('.auto-table td:not(:empty)');
+    assert.match(cell, /Người \d+ - Người \d+\s+gặp\s+Người \d+ - Người \d+/, 'dấu "-" chỉ nối hai người cùng đội');
+    const before = (await writes(page, 'matches')).length;
+    await page.fill('#auto-start', '10:30');
+    await page.fill('#auto-minutes', '20');
+    await page.waitForFunction(() => /12 trận · 10:30 đến 12:30/.test(document.querySelector('#auto-schedule').innerText));
+    assert.strictEqual(await noOverflow(page), true);
+    const small = await page.$$eval('#auto-schedule button, #auto-schedule label.court-pick, #auto-schedule input:not([type=checkbox])', (els) => els.filter((e) => e.offsetHeight < 44).map((e) => e.outerHTML.slice(0, 80)));
+    assert.deepStrictEqual(small, []);
+    assert.strictEqual((await writes(page, 'matches')).length, before);
+    await page.click(act('auto-save'));
+    await settle(page);
+    const r = await page.evaluate(() => ({ all: window.__store.matches.every((m) => m.court_number && /T1[0-2]:/.test(m.scheduled_time)), clash: Object.keys(window.findScheduleConflicts(matches, registrations)).length, first: matches.map((m) => m.scheduled_time.slice(11)).sort()[0] }));
+    assert.deepStrictEqual(r, { all: true, clash: 0, first: '10:30' });
+  });
+  check('tự xếp lịch: gõ số phút rồi bấm Lưu ngay vẫn lưu đúng số vừa gõ', teamsData(8, { format: 'groups_knockout' }), async (page) => {
+    await draw(page);
+    await confirmDraw(page);
+    await openTour(page, 'schedule');
+    await page.click(act('auto-open'));
+    await page.fill('#auto-minutes', '25');
+    await page.click(act('auto-save'));
+    await page.waitForFunction(() => matches.every((m) => m.scheduled_time));
+    assert.deepStrictEqual(await page.evaluate(() => matches.map((m) => m.scheduled_time.slice(11)).sort().slice(1, 3)), ['08:00', '08:25']);
+    // Vòng loại tạo sau thì gợi ý bắt đầu ngay khi vòng bảng xong.
+    await page.evaluate(() => { matches.push(Object.assign({}, matches[0], { id: 'ko', round_type: 'final', group_id: null, scheduled_time: null })); });
+    await page.click(act('auto-open'));
+    assert.strictEqual(await page.inputValue('#auto-start'), '10:30');
+  });
+  check('tự xếp lịch: xếp lại thì bắt đầu từ giờ cũ, và nhắc khi đổi sân xong sớm hơn', teamsData(8, { format: 'groups_knockout' }), async (page) => {
+    await draw(page);
+    await confirmDraw(page);
+    await page.evaluate(() => matches.forEach((m, i) => { m.court_number = 6; m.scheduled_time = '2026-12-27T' + String(9 + i).padStart(2, '0') + ':00'; }));
+    await openTour(page, 'schedule');
+    await page.click(act('auto-open'));
+    await page.evaluate(() => matches.forEach((m) => { m.scheduled_time = m.scheduled_time.replace(/^.{10}/, tournaments[0].start_date); }));
+    await page.check('[data-auto="redo"]');
+    assert.strictEqual(await page.inputValue('#auto-start'), '09:00');
+    assert.match(await page.innerText('#auto-schedule'), /09:00 đến 12:00[\s\S]*Bỏ chọn "Giữ sân đã chọn sẵn" thì xong lúc 10:30/);
+  });
+  check('tự xếp lịch: bỏ chọn sân thì không dùng sân đó', teamsData(8, { format: 'groups_knockout' }), async (page) => {
+    await draw(page);
+    await confirmDraw(page);
+    await openTour(page, 'schedule');
+    await page.click(act('auto-open'));
+    await page.click('label.court-pick:has(input[value="1"])');
+    await page.click(act('auto-save'));
+    await settle(page);
+    assert.strictEqual(await page.evaluate(() => matches.some((m) => m.court_number === 1)), false);
   });
   check('37 cặp: số bảng ghi rõ số đội, chia 12 bảng rồi vào khung 16 đội đến hết', teamsData(37, { format: 'groups_knockout' }), async (page) => {
     await openTour(page, 'bracket');
@@ -1285,7 +1401,7 @@ const slotTexts = (page) => page.$$eval('.slot', (els) => els.map((e) => e.query
   const podium = (page) => page.$$eval('.podium li', (els) => els.map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
   check('xếp hạng: hạng 1, 2 khi chung kết xong, thêm hạng 3', { data: { matches: done.matches.concat(last(['r0', 'r1'])) } }, async (page) => {
     await openTour(page, 'standings');
-    assert.deepStrictEqual(await podium(page), ['Hạng 1 Lê Hoàng Cường / Phạm Minh Đức', 'Hạng 2 Nguyễn Văn An / Trần Thị Bình']);
+    assert.deepStrictEqual(await podium(page), ['Hạng 1 Lê Hoàng Cường - Phạm Minh Đức', 'Hạng 2 Nguyễn Văn An - Trần Thị Bình']);
     await page.evaluate((m) => { matches.push(m); renderRegistrations2(); }, Object.assign(last(['r2', 'r3']), { id: 't', round_type: 'third_place' }));
     assert.match((await podium(page))[2], /^Hạng 3 Bùi Thanh Hà/);
     const order = await page.$$eval('.group-table tbody tr', (els) => els.map((e) => e.dataset.id));

@@ -692,6 +692,123 @@ check('nhất và nhì cùng bảng ở hai nửa sơ đồ, chỉ gặp lại �
     assert.strictEqual(new Set(slots.filter(Boolean)).size, 2 * g);
   }
 });
+// ---- Bản chia bảng của ban tổ chức ----
+const readList = (text, doubles = true) => plain(h.parseGroupList(text.split('\n').map((l) => l.split('\t')), doubles));
+const listShape = (r) => r.groups.map((g) => [g.letter, g.court, g.teams.map((t) => t.names.join('/'))]);
+const TWO_GROUPS = [['A', 3, ['An/Bình', 'Cúc/Dung']], ['B', 4, ['Em/Giang', 'Hà/Khoa']]];
+check('bản chia bảng: chữ chép từ hình, mỗi bảng một khối', () => {
+  const r = readList('GIẢI MẪU 2030\nTHI ĐẤU – LÚC 8H\nBẢNG A – Sân 3\nA1 An – Bình\nA2 Cúc-Dung\nBẢNG B - SÂN 4\nB1. Em - Giang\nB2: Hà / Khoa\nAMZ – Kết nối đam mê!');
+  deq(listShape(r), TWO_GROUPS);
+  deq(r.problems, []);
+});
+check('bản chia bảng: hai bảng nằm chung một dòng', () => {
+  deq(listShape(readList('BẢNG A - Sân 3 BẢNG B - Sân 4\nA1 An - Bình B1 Em - Giang\nA2 Cúc - Dung B2 Hà - Khoa')), TWO_GROUPS);
+});
+check('bản chia bảng: mã và tên bị tách thành dòng riêng', () => {
+  deq(listShape(readList('BẢNG A - Sân 3\nA1\nA2\nAn - Bình\nCúc - Dung\nBẢNG B - Sân 4\nB1\nB2\nEm - Giang\nHà - Khoa')), TWO_GROUPS);
+});
+check('bản chia bảng: Excel dạng cột Bảng, Sân, VĐV 1, VĐV 2', () => {
+  deq(listShape(readList('Bảng\tSân\tVĐV 1\tVĐV 2\nA\t3\tAn\tBình\nA\t3\tCúc\tDung\nB\t4\tEm\tGiang\nB\t4\tHà\tKhoa')), TWO_GROUPS);
+});
+check('bản chia bảng: Excel mỗi bảng một cột', () => {
+  deq(listShape(readList('Bảng A - Sân 3\tBảng B - Sân 4\nAn - Bình\tEm - Giang\nCúc - Dung\tHà - Khoa')), TWO_GROUPS);
+  deq(listShape(readList('Bảng A - Sân 3\t\tBảng B - Sân 4\t\nA1\tAn - Bình\tB1\tEm - Giang\nA2\tCúc - Dung\tB2\tHà - Khoa')), TWO_GROUPS);
+});
+check('bản chia bảng: tên có số, có chữ cái lẻ, và tên xuống dòng', () => {
+  const r = readList('Bảng A\nA1 Tiến 72 - Đông A\nA2 hoàng kid -\nhải kid\nBảng B\nB1 Em - Giang\nB2 Hà - Khoa');
+  deq(r.groups[0].teams.map((t) => t.names), [['Tiến 72', 'Đông A'], ['hoàng kid', 'hải kid']]);
+  assert.strictEqual(r.groups[0].court, null);
+});
+check('bản chia bảng: nội dung đơn', () => {
+  deq(listShape(readList('Bảng A\nA1 An\nA2 Bình\nBảng B\nB1 Cúc\nB2 Dung', false)), [['A', null, ['An', 'Bình']], ['B', null, ['Cúc', 'Dung']]]);
+});
+check('bản chia bảng: báo rõ chỗ thiếu, trùng, không đọc được', () => {
+  const p = (t) => readList(t).problems.join(' | ');
+  assert.match(p('chào'), /Không tìm thấy bảng nào/);
+  assert.match(p('Bảng A\nA1 An - Bình\nA3 Cúc - Dung\nBảng B\nB1 E - G\nB2 H - K'), /Thiếu A2/);
+  assert.match(p('Bảng A\nA1 An - Bình\nA2 Cúc - Dung\nBảng C\nC1 E - G\nC2 H - K'), /Thiếu bảng B/);
+  assert.match(p('Bảng A\nA1 An - Bình\nA2 Bình - An\nBảng B\nB1 E - G\nB2 H - K'), /A1 và A2 là cùng một đội/);
+  assert.match(p('Bảng A\nA1 An - Bình\nA1 Cúc - Dung\nBảng B\nB1 E - G\nB2 H - K'), /A1 xuất hiện 2 lần/);
+  assert.match(p('Bảng A\nA1 An - Bình\nA2 Cúc\nBảng B\nB1 E - G\nB2 H - K'), /A2: "Cúc" chưa đủ hai tên/);
+  assert.match(p('Bảng A\nA1 An - Bình\nBảng B\nB1 E - G\nB2 H - K'), /Bảng A cần ít nhất 2 đội/);
+});
+check('bản chia bảng: nhắc hai bảng chung sân', () => {
+  assert.match(readList('Bảng A - Sân 6\nA1 An - Bình\nA2 Cúc - Dung\nBảng B - Sân 6\nB1 E - G\nB2 H - K').notes.join(), /Bảng A và B cùng ở sân 6/);
+});
+check('bản chia bảng: ghép với đội đã đăng ký, không kể thứ tự và dấu', () => {
+  const list = readList('Bảng A\nA1 An - Bình\nA2 Cúc - Dung\nBảng B\nB1 Lê Trang - Em\nB2 Hà - Khoa');
+  const m = plain(h.matchGroupList(list.groups, [{ id: 'r1', names: ['Bình', 'An'] }, { id: 'r2', names: ['Cuc', 'Dung'] }, { id: 'r3', names: ['Lê Trang (2)', 'Em'] }, { id: 'r9', names: ['X', 'Y'] }]));
+  deq(m.teamIds, [['r1', 'r2'], ['r3', null]]);
+  deq(m.leftover, ['r9']);
+});
+check('sân của bảng được ghi vào các trận của bảng đó', () => {
+  const draft = { format: 'groups_knockout', method: 'manual', seed: null, adjusted: false, slots: null, byes: [], groups: [{ name: 'Bảng A', order: 1, teamIds: ['a', 'b'], pots: [], court: 3 }, { name: 'Bảng B', order: 2, teamIds: ['c', 'd'], pots: [] }] };
+  let n = 0;
+  const save = h.buildDrawSave(draft, { eventId: 'e', revision: 1, newId: () => 'x' + n++ });
+  deq(save.matches.map((m) => m.data.court_number), [3, null]);
+});
+// ---- Tự xếp lịch ----
+const rrMatches = (groupId, teams, extra) => plain(h.buildRoundRobin(teams)).map((m, i) => Object.assign({ id: groupId + i, group_id: groupId, round_type: 'group', team_a_id: m.a, team_b_id: m.b, status: 'scheduled', court_number: null, scheduled_time: null }, extra));
+const teamsOf = (g, n) => Array.from({ length: n }, (_, i) => g + (i + 1));
+const soloPlayers = (list) => { const out = {}; list.forEach((m) => { out[m.team_a_id] = [m.team_a_id]; out[m.team_b_id] = [m.team_b_id]; }); return out; };
+const plan = (list, opts) => plain(h.planSchedule(list, Object.assign({ start: '2030-01-05T08:00', minutes: 15, courts: [1, 2], keepCourts: true, busy: [], playersOf: soloPlayers(list) }, opts)));
+const noClash = (list, p) => {
+  const placed = list.map((m) => Object.assign({}, m, { scheduled_time: p.times[m.id].time, court_number: p.times[m.id].court }));
+  const seen = {};
+  placed.forEach((m) => [['c' + m.court_number], [m.team_a_id], [m.team_b_id]].forEach(([k]) => { if (!k) return; const key = m.scheduled_time + k; assert.ok(!seen[key], 'trùng ' + key); seen[key] = 1; }));
+  return placed;
+};
+check('xếp lịch: mỗi bảng một sân, đủ trận, không trùng, bảng 5 không ai đánh liền', () => {
+  const list = rrMatches('A', teamsOf('a', 5)).concat(rrMatches('B', teamsOf('b', 5)));
+  const p = plan(list);
+  const placed = noClash(list, p);
+  deq([...new Set(placed.filter((m) => m.group_id === 'A').map((m) => m.court_number))], [1]);
+  deq([...new Set(placed.filter((m) => m.group_id === 'B').map((m) => m.court_number))], [2]);
+  assert.strictEqual(p.end, '2030-01-05T10:30');
+  assert.strictEqual(p.backToBack, 0);
+});
+check('xếp lịch: giữ sân đã gán, hai bảng chung sân thì đánh nối tiếp', () => {
+  const list = rrMatches('A', teamsOf('a', 3), { court_number: 6 }).concat(rrMatches('B', teamsOf('b', 3), { court_number: 6 }));
+  const p = plan(list, { courts: [5, 6] });
+  const placed = noClash(list, p);
+  assert.ok(placed.every((m) => m.court_number === 6));
+  assert.ok(placed.filter((m) => m.group_id === 'A').every((m) => m.scheduled_time < '2030-01-05T08:45'));
+  assert.strictEqual(plan(list, { courts: [5, 6], keepCourts: false }).end, '2030-01-05T08:45');
+});
+check('xếp lịch: ít bảng nhiều sân thì một bảng dùng nhiều sân', () => {
+  const list = rrMatches('A', teamsOf('a', 8));
+  const p = plan(list, { courts: [1, 2, 3, 4] });
+  noClash(list, p);
+  assert.ok(p.end <= '2030-01-05T10:15', p.end);
+});
+check('xếp lịch: tránh VĐV và sân đang bận ở nội dung khác', () => {
+  const list = rrMatches('A', teamsOf('a', 3));
+  const p = plan(list, { courts: [1], busy: [{ court: 1, time: '2030-01-05T08:00', players: [] }, { court: 9, time: '2030-01-05T08:20', players: ['a1', 'a2', 'a3'] }] });
+  const times = list.map((m) => p.times[m.id].time).sort();
+  deq(times, ['2030-01-05T08:45', '2030-01-05T09:00', '2030-01-05T09:15']);
+});
+check('xếp lịch: vòng loại chờ hết vòng bảng, trận sau chờ trận trước', () => {
+  const list = rrMatches('A', teamsOf('a', 3)).concat([
+    { id: 's1', round_type: 'semifinal', round_index: 1, bracket_pos: 0, next_match_id: 'f', team_a_id: 'a1', team_b_id: 'a2', status: 'scheduled' },
+    { id: 's2', round_type: 'semifinal', round_index: 1, bracket_pos: 1, next_match_id: 'f', team_a_id: 'a3', team_b_id: null, status: 'scheduled' },
+    { id: 'f', round_type: 'final', round_index: 2, bracket_pos: 0, team_a_id: null, team_b_id: null, status: 'scheduled' }]);
+  const p = plan(list);
+  const lastGroup = list.slice(0, 3).map((m) => p.times[m.id].time).sort().pop();
+  assert.ok(p.times.s1.time > lastGroup && p.times.s2.time > lastGroup);
+  assert.ok(p.times.f.time > p.times.s1.time && p.times.f.time > p.times.s2.time);
+});
+check('xếp lịch: trận đã có giờ của chính nội dung này được giữ nguyên và chờ xong', () => {
+  const fixed = [{ id: 'g', round_type: 'group', status: 'scheduled', scheduled_time: '2030-01-05T09:00', court_number: 1, team_a_id: 'x', team_b_id: 'y' }];
+  const p = plan([{ id: 'q', round_type: 'final', round_index: 1, bracket_pos: 0, team_a_id: 'x', team_b_id: 'z', status: 'scheduled' }], { fixed });
+  deq(p.times, { q: { time: '2030-01-05T09:15', court: 1 } });
+});
+check('xếp lịch: báo lỗi khi thiếu sân, giờ hoặc phút sai', () => {
+  const list = rrMatches('A', teamsOf('a', 3));
+  assert.match(plan(list, { courts: [] }).reason, /ít nhất 1 sân/);
+  assert.match(plan(list, { start: '' }).reason, /giờ bắt đầu/);
+  assert.match(plan(list, { minutes: 0 }).reason, /phút/);
+  assert.match(plan([]).reason, /Không có trận/);
+});
 check('mô tả số đội mỗi bảng', () => {
   assert.strictEqual(h.groupSizesText(37, 8), '5 bảng 5 đội, 3 bảng 4 đội');
   assert.strictEqual(h.groupSizesText(32, 8), 'mỗi bảng 4 đội');

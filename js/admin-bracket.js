@@ -1,7 +1,7 @@
 // "Sơ đồ" tab of the tournament page: draw, swap teams, confirm, then the saved groups and knockout tree.
 // Drafts stay in memory until confirmed. Data and saving helpers are globals of admin.html.
 
-/* global document, confirm, TourUI, groups:writable, matches:writable, events, esc, toast, showToastError, showLoading, openModal, closeModal, getOpenModal, refreshTournamentPage, matchCardHTML,
+/* global document, confirm, _fsdb, loadAll, players, registrations, readPlayerFile, getPlayerNameById, pairMemberResolver, parseGroupList, matchGroupList, TourUI, groups:writable, matches:writable, events, esc, toast, showToastError, showLoading, openModal, closeModal, getOpenModal, refreshTournamentPage, matchCardHTML,
    getTeamName, getTeamElo, getTeamClubs, getConfirmedTeamsForDraw, isDoublesEvent, roundLabelVi, drawEntriesKey, bracketRevision, newDocId, savedDoc, commitDraw, reloadAfterRemoteChange,
    generateKnockout, resetBracket, submitScore, scoreSideHTML, rememberScoreDraft, _scoreDrafts,
    getEventSettings, MAX_GROUPS, suggestGroupCount, validateGroupCount, validateDraw, countDrawMatches, groupSizes, groupSizesText, advancingRanks, newDrawSeed, planDraw, listClubConflicts, previewGroupKnockout,
@@ -16,6 +16,7 @@ var DRAW_METHOD_OPTIONS = [
 
 var BracketUI = {
   drafts: {},    // eventId -> { draft, entriesKey, format }
+  lists: {},     // eventId -> { open, text, parsed, choices } while the organiser's own group list is being read
   options: {},   // eventId -> { method, groupCount, advancePerGroup, avoidSameClub, knockoutSlots }
   pairing: {},   // eventId -> true while the knockout pairs are being chosen by hand
   notes: {},     // eventId -> why the last draft was dropped
@@ -75,7 +76,7 @@ function drawHTML(ev) {
   var plan = { format: settings.format, teamCount: teams.length, groupCount: o.groupCount, advancePerGroup: o.advancePerGroup, thirdPlace: settings.thirdPlace, knockoutSlots: o.knockoutSlots };
   var check = validateDraw(plan);
   var toTeams = ' <button type="button" class="btn btn-outline" data-action="tab" data-tab="teams">Mở tab Đội</button>';
-  var html = '<section class="card tour-block"><h2>Cách xếp</h2><p class="tour-meta">' + boldCount(teams.length, 'đội đã xác nhận.') + (waiting ? ' ' + boldCount(waiting, 'đội chưa xác nhận nên không có trong lượt bốc này.') : '') + '</p>';
+  var html = groupListHTML(ev, settings) + '<section class="card tour-block"><h2>Cách xếp</h2><p class="tour-meta">' + boldCount(teams.length, 'đội đã xác nhận.') + (waiting ? ' ' + boldCount(waiting, 'đội chưa xác nhận nên không có trong lượt bốc này.') : '') + '</p>';
   if (BracketUI.notes[ev.id]) html += '<p class="hint-box tour-warn">' + esc(BracketUI.notes[ev.id]) + '</p>';
   if (single) html += '<div class="hint-box tour-warn">Còn ' + single + ' VĐV chưa có đôi. Hãy ghép cặp xong rồi bốc thăm.' + toTeams + '</div>';
   else if (!check.ok) {
@@ -145,12 +146,159 @@ function draftHTML(ev, draft, teams, settings, o) {
     return html + '</div></section>';
   }
   html += '<div class="draft-grid">' + draft.groups.map(function(g, gi) {
-    return '<div class="group-card"><h3>' + esc(g.name) + '</h3>' + g.teamIds.map(function(_, index) { return slotHTML(ev, draft, gi, index); }).join('') + '</div>';
+    return '<div class="group-card"><h3>' + esc(g.name + (g.court ? ' · Sân ' + g.court : '')) + '</h3>' + g.teamIds.map(function(_, index) { return slotHTML(ev, draft, gi, index); }).join('') + '</div>';
   }).join('') + '</div>';
   if (settings.format === 'groups_knockout') {
     html += '<h3>Vòng loại sau vòng bảng (dự kiến)</h3>' + knockoutPreviewHTML(ev, draft.groups.map(function(g) { return g.teamIds.length; }), Object.assign({}, settings, { advancePerGroup: o.advancePerGroup, knockoutSlots: o.knockoutSlots }), true);
   }
   return html + '</section>';
+}
+
+// ---- The organiser's own group list ----
+var GROUP_LIST_SAMPLE = 'Bảng,Sân,VĐV 1,VĐV 2\r\nA,3,Nguyễn An,Trần Bình\r\nA,3,Lê Cúc,Phạm Dung\r\nB,4,Võ Em,Đỗ Giang\r\nB,4,Bùi Hà,Hồ Khoa\r\n';
+
+function groupListState(evId) { return BracketUI.lists[evId] = BracketUI.lists[evId] || { open: false, text: '', parsed: null, choices: {} }; }
+
+// What the list means for this event right now: rows to show, and the reasons it cannot be used yet.
+function groupListPlan(ev) {
+  var list = groupListState(ev.id), parsed = list.parsed, settings = getEventSettings(ev);
+  var regs = TourUI.activeRegs(ev.id).map(function(r) {
+    return { id: r.id, confirmed: r.status === 'confirmed', names: [r.player_1_id, r.player_2_id].filter(Boolean).map(getPlayerNameById) };
+  });
+  var match = matchGroupList(parsed.groups, regs), taken = {}, blocks = parsed.problems.slice(), fresh = [];
+  var resolve = pairMemberResolver(players, registrations, ev.id);
+  var rows = parsed.groups.map(function(g, gi) {
+    return { group: g, teams: g.teams.map(function(t, ti) {
+      var chosen = !match.teamIds[gi][ti] && list.choices[t.code];
+      if (chosen && match.leftover.indexOf(chosen) >= 0 && !taken[chosen]) taken[chosen] = true; else chosen = null;
+      var row = { code: t.code, names: t.names, regId: match.teamIds[gi][ti] || chosen, chosen: chosen };
+      if (!row.regId) { row.members = t.names.map(resolve); fresh.push(row); }
+      return row;
+    }) };
+  });
+  var leftover = match.leftover.filter(function(id) { return !taken[id]; });
+  var used = rows.reduce(function(all, r) { return all.concat(r.teams.map(function(t) { return t.regId; })); }, []);
+  var waiting = regs.filter(function(r) { return used.indexOf(r.id) >= 0 && !r.confirmed; });
+  leftover = leftover.filter(function(id) { return regs.some(function(r) { return r.id === id && r.confirmed; }); });
+  if (waiting.length) blocks.push('Đội chưa xác nhận: ' + waiting.map(function(r) { return getTeamName(r.id); }).join(', ') + '. Hãy xác nhận ở tab Đội trước.');
+  if (leftover.length) {
+    blocks.push('Đội đã xác nhận nhưng không có trong bản chia: ' + leftover.map(getTeamName).join(', ') + '. ' +
+      (fresh.length ? 'Nếu chỉ là viết tên khác, hãy chọn đúng đội ở bên dưới.' : 'Hãy thêm vào bản chia, hoặc bỏ đội ở tab Đội.'));
+  }
+  if (!parsed.problems.length) {
+    var count = rows.reduce(function(sum, r) { return sum + r.teams.length; }, 0);
+    var check = settings.format === 'round_robin' && rows.length > 1 ? { ok: false, reason: 'Nội dung này đang là Vòng tròn nên chỉ có một bảng. Hãy sửa thể thức sang Chia bảng + loại trực tiếp.' }
+      : validateDraw({ format: settings.format, teamCount: count, groupCount: rows.length, advancePerGroup: drawOptions(ev).advancePerGroup });
+    if (!check.ok) blocks.push(check.reason);
+  }
+  return { rows: rows, fresh: fresh, blocks: blocks, options: match.leftover };
+}
+
+function groupListHTML(ev, settings) {
+  if (settings.format === 'knockout') return '';
+  var list = groupListState(ev.id);
+  var html = '<section class="card tour-block" id="group-list"><div class="tour-block-head"><div><h2>Đã chia bảng sẵn?</h2><p class="tour-meta">Đưa bản chia của bạn vào, trang tự đặt đội vào đúng bảng.</p></div>' +
+    '<button type="button" class="btn btn-outline" data-action="list-open" aria-expanded="' + list.open + '">' + (list.open ? 'Đóng' : 'Tải bản chia của tôi') + '</button></div>';
+  if (!list.open) return html + '</section>';
+  html += '<div class="bracket-tools"><label class="btn btn-outline imp-file-btn"><input type="file" id="list-file" class="visually-hidden" accept=".xlsx,.csv,.txt">Chọn tệp Excel, CSV</label>' +
+    '<a class="btn btn-outline" download="mau-chia-bang.csv" href="data:text/csv;charset=utf-8,%EF%BB%BF' + encodeURIComponent(GROUP_LIST_SAMPLE) + '">Tải tệp mẫu</a></div>' +
+    '<div class="form-group"><label class="form-label" for="list-text">Hoặc dán chữ vào đây</label>' +
+    '<textarea class="form-textarea" id="list-text" rows="8" placeholder="BẢNG A - Sân 3&#10;A1 Nguyễn An - Trần Bình&#10;A2 Lê Cúc - Phạm Dung">' + esc(list.text) + '</textarea>' +
+    '<p class="tour-meta">Chỉ có hình? Mở hình trên điện thoại, nhấn giữ vào chữ, chọn sao chép rồi dán vào đây.</p></div>' +
+    '<button type="button" class="btn btn-outline tour-wide" data-action="list-read">Đọc bản chia</button>';
+  if (!list.parsed) return html + '</section>';
+  var plan = groupListPlan(ev), teamCount = plan.rows.reduce(function(sum, r) { return sum + r.teams.length; }, 0);
+  if (teamCount) {
+    html += '<h3 class="list-summary">Đọc được ' + plan.rows.length + ' bảng · ' + teamCount + ' đội' + (plan.fresh.length ? ' · ' + plan.fresh.length + ' đội mới sẽ được thêm' : '') + '</h3>';
+  }
+  if (plan.blocks.length) html += '<div class="hint-box tour-warn" role="alert">Cần sửa trước khi dùng:<ul>' + plan.blocks.map(function(b) { return '<li>' + esc(b) + '</li>'; }).join('') + '</ul></div>';
+  if (list.parsed.notes.length) html += '<p class="hint-box">' + esc(list.parsed.notes.join(' ')) + '</p>';
+  if (list.parsed.ignored.length) html += '<p class="tour-meta">Dòng bỏ qua: ' + esc(list.parsed.ignored.join(' · ')) + '</p>';
+  if (!teamCount) return html + '</section>';
+  html += '<div class="draft-grid">' + plan.rows.map(function(r) {
+    return '<div class="group-card"><h3>' + esc('Bảng ' + r.group.letter + (r.group.court ? ' · Sân ' + r.group.court : '')) + '</h3><ul class="list-teams">' + r.teams.map(function(t) {
+      return '<li><strong>' + esc(t.code) + '</strong> ' + esc(t.names.join(' - ')) + listTeamNoteHTML(t, plan) + '</li>';
+    }).join('') + '</ul></div>';
+  }).join('') + '</div>';
+  return html + '<button type="button" class="btn btn-primary tour-wide" data-action="list-use"' + (plan.blocks.length || list.stale ? ' disabled' : '') + '>Dùng bản chia này</button></section>';
+}
+
+function listTeamNoteHTML(team, plan) {
+  if (team.regId && !team.chosen) return '';
+  var known = (team.members || []).filter(function(m) { return m.id; }).map(function(m) { return m.name; });
+  var note = team.chosen ? '' : '<span class="tour-meta">Đội mới' + (known.length ? ' · dùng lại VĐV đã có: ' + esc(known.join(', ')) : '') + '</span>';
+  if (!plan.options.length) return note;
+  return note + '<select class="form-select" data-list-team="' + esc(team.code) + '" aria-label="' + esc(team.code + ' là đội nào') + '"><option value="">Thêm đội mới</option>' + plan.options.map(function(id) {
+    return '<option value="' + esc(id) + '"' + (id === team.chosen ? ' selected' : '') + '>Là đội ' + esc(getTeamName(id)) + '</option>';
+  }).join('') + '</select>';
+}
+
+function readGroupList(ev, table) {
+  var list = groupListState(ev.id);
+  list.parsed = parseGroupList(table, isDoublesEvent(ev.id));
+  list.choices = {};
+  list.stale = false;
+  refreshTournamentPage();
+  TourUI.say(list.parsed.groups.length ? 'Đã đọc ' + list.parsed.groups.length + ' bảng.' : list.parsed.problems[0]);
+}
+
+async function readGroupListFile(input) {
+  var ev = currentEvent(), file = input.files && input.files[0];
+  if (!file) return;
+  try {
+    // Plain text keeps its lines: it is not always a comma-separated table.
+    var table = /\.txt$/i.test(file.name) ? textTable(await file.text()) : await readPlayerFile(file);
+    groupListState(ev.id).text = table.map(function(row) { return row.join('\t').replace(/\t+$/, ''); }).join('\n');
+    readGroupList(ev, table);
+  } catch (e) { showToastError('Không đọc được tệp: ' + e.message); }
+}
+
+function textTable(text) { return text.split(/\r\n|\r|\n/).map(function(line) { return line.split('\t'); }); }
+
+// Adds the teams that are not registered yet, then opens the list as a draft. Matches are only made by "Chốt".
+async function useGroupList() {
+  var ev = currentEvent(), plan = groupListPlan(ev);
+  if (BracketUI.saving || plan.blocks.length || !mayReplaceDraft(ev.id)) return;
+  if (plan.fresh.length && !confirm('Thêm ' + plan.fresh.length + ' đội mới vào ' + ev.name + '?\nĐội mới được xác nhận luôn, ghi là chưa thanh toán.')) return;
+  BracketUI.saving = true;
+  showLoading(true);
+  try {
+    if (plan.fresh.length) {
+      var batch = _fsdb.batch(), now = new Date().toISOString();
+      var gender = { mens_doubles: 'male', mens_singles: 'male', womens_doubles: 'female', womens_singles: 'female' }[ev.event_type] || '';
+      plan.fresh.forEach(function(t) {
+        var ids = t.members.map(function(m) {
+          if (m.id) return m.id;
+          var id = newDocId('players');
+          batch.set(_fsdb.collection('players').doc(id), { full_name: m.name, gender: gender, amz_rating: ev.rating_max || ev.rating_min || null, club: '', elo_score: 1000, source: 'group_list', created_at: now });
+          return id;
+        });
+        t.regId = newDocId('registrations');
+        batch.set(_fsdb.collection('registrations').doc(t.regId), { event_id: ev.id, player_1_id: ids[0], player_2_id: ids[1] || null, status: 'confirmed', payment_status: 'pending', checkin_status: 'pending', seed_number: null, source: 'group_list', created_at: now });
+      });
+      await batch.commit();
+      await loadAll();
+    }
+    var settings = getEventSettings(ev), o = drawOptions(ev);
+    dropDraft(ev.id);
+    delete BracketUI.notes[ev.id];
+    Object.assign(o, { method: 'manual', groupCount: plan.rows.length });
+    BracketUI.drafts[ev.id] = {
+      draft: {
+        format: settings.format, method: 'manual', seed: null, adjusted: false, slots: null, byes: [],
+        groups: plan.rows.map(function(r, i) { return { name: 'Bảng ' + r.group.letter, order: i + 1, teamIds: r.teams.map(function(t) { return t.regId; }), pots: [], court: r.group.court }; })
+      },
+      entriesKey: drawEntriesKey(getConfirmedTeamsForDraw(ev.id)), format: settings.format
+    };
+    delete BracketUI.lists[ev.id];
+    refreshTournamentPage();
+    toast('Đã đặt đội vào ' + plan.rows.length + ' bảng. Xem lại rồi bấm "Chốt và tạo trận đấu"');
+  } catch (e) {
+    showToastError('Chưa dùng được bản chia: ' + e.message);
+  } finally {
+    BracketUI.saving = false;
+    showLoading(false);
+  }
 }
 
 // Hand-made changes are lost by drawing again, so ask first.
@@ -451,6 +599,9 @@ Object.assign(TourUI.actions, {
     TourUI.say(again ? 'Đã bỏ chọn.' : 'Đã chọn ' + getTeamName(d.id) + '. Hãy chọn ô để xếp.');
   },
   'confirm-draw': confirmDraw,
+  'list-open': function() { var list = groupListState(TourUI.state.eventId); list.open = !list.open; refreshTournamentPage(); },
+  'list-read': function() { readGroupList(currentEvent(), textTable(groupListState(TourUI.state.eventId).text)); },
+  'list-use': useGroupList,
   'part': function(d) { BracketUI.parts[TourUI.state.eventId] = d.part; refreshTournamentPage(); },
   'edit-pairs': function() {
     var evId = TourUI.state.eventId;
@@ -468,6 +619,8 @@ document.addEventListener('change', function(e) {
   if (el.name === 'draw-method') changeDrawOption(function(o) { o.method = el.value; });
   else if (el.id === 'draw-groups') changeDrawOption(function(o) { o.groupCount = Number(el.value); o.knockoutSlots = null; });
   else if (el.id === 'draw-advance') { Object.assign(drawOptions(currentEvent()), { advancePerGroup: Number(el.value), knockoutSlots: null }); refreshTournamentPage(); }
+  else if (el.id === 'list-file') readGroupListFile(el);
+  else if (el.dataset.listTeam) { groupListState(TourUI.state.eventId).choices[el.dataset.listTeam] = el.value; refreshTournamentPage(); }
   else if (el.id === 'ko-size') resizeKnockout(Number(el.value));
   else if (el.dataset.kslot) pickKnockoutTeam(Number(el.dataset.kslot), el.value);
   else if (el.id === 'draw-club') drawOptions(currentEvent()).avoidSameClub = el.checked;
@@ -475,6 +628,13 @@ document.addEventListener('change', function(e) {
 
 document.addEventListener('input', function(e) {
   if (e.target.id === 'bracket-search') searchBracket(e.target.value);
+  else if (e.target.id === 'list-text') {
+    // The list below was read from the old text: it has to be read again before use.
+    var list = groupListState(TourUI.state.eventId), use = document.querySelector('[data-action="list-use"]');
+    list.text = e.target.value;
+    list.stale = true;
+    if (use) use.disabled = true;
+  }
   else if (e.target.closest('#modal-score') && e.target.classList.contains('score-input')) rememberScoreDraft(e.target);
 });
 

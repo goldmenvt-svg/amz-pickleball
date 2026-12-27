@@ -590,6 +590,28 @@ var _fsdb = firebase.firestore();
   .format-icon { flex-shrink: 0; width: 32px; height: 32px; fill: none; stroke: var(--muted); stroke-width: 1.5; }
   .choice strong, .choice .tour-meta { display: block; }
   .draft-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); margin: 16px 0; }
+  #group-list .list-summary { margin: 18px 0 10px; }
+  #group-list a.btn { text-decoration: none; }
+  .list-teams { list-style: none; display: grid; gap: 8px; }
+  .list-teams .tour-meta { display: block; }
+  .list-teams .form-select { width: 100%; min-height: 44px; margin-top: 4px; font-size: 16px; }
+  #list-text { width: 100%; font-size: 16px; }
+  #group-list > .bracket-tools { margin: 12px 0; }
+  .auto-fields { display: grid; gap: 0 16px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); margin-top: 12px; }
+  .auto-fields .form-input { min-height: 44px; font-size: 16px; }
+  .court-picks { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; border: 0; padding: 0; }
+  .court-pick, .auto-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; }
+  .court-pick { padding: 0 14px; border: 1px solid var(--border-strong); border-radius: 999px; }
+  .auto-check { display: flex; }
+  .court-pick input, .auto-check input { width: 20px; height: 20px; }
+  .auto-vs { display: block; color: var(--muted); font-size: 13px; }
+  #auto-schedule h3 { margin: 14px 0 4px; }
+  #auto-schedule .table-scroll { max-height: 60vh; overflow: auto; margin: 12px 0; }
+  .auto-table { border-collapse: collapse; font-size: 14px; }
+  .auto-table th, .auto-table td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+  .auto-table td { min-width: 170px; }
+  .auto-table thead th { position: sticky; top: 0; background: var(--surface); }
+  .auto-table .tour-meta { display: block; }
   .draft-grid > div { min-width: 0; padding: 14px; background: var(--surface2); border-radius: var(--r); }
   .slot { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; width: 100%; min-height: 52px; padding: 8px 12px; margin-bottom: 6px; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r); cursor: pointer; }
   .slot:hover { border-color: var(--text); }
@@ -1646,7 +1668,7 @@ function getTeamName(regId) {
   var p1 = players.find(function(p) { return p.id === reg.player_1_id; });
   var p2 = reg.player_2_id ? players.find(function(p) { return p.id === reg.player_2_id; }) : null;
   var n1 = p1 ? (p1.full_name || p1.name) : '?';
-  return p2 ? n1 + ' / ' + (p2.full_name || p2.name) : n1;
+  return p2 ? n1 + ' - ' + (p2.full_name || p2.name) : n1;
 }
 
 function getTeamElo(regId) {
@@ -5533,7 +5555,7 @@ function validateImportRows(rows, mode, eventId, expectedCount) {
       }
       if (event && event.event_type === 'mixed' && genders.length < 2) members.forEach(function(m) { m.gender = ''; });
       return {
-        stt: idx + 1, full_name: members.map(function(m) { return m.name; }).join(' / '), gender: gender, amz_rating: amzRating, phone: phone, email: email,
+        stt: idx + 1, full_name: members.map(function(m) { return m.name; }).join(' - '), gender: gender, amz_rating: amzRating, phone: phone, email: email,
         note: row.note || '', club: (row.club || '').trim(), registration_status: regStatus, payment_status: payStatus,
         members: members, savedTeam: saved, level: level, issues: issues
       };
