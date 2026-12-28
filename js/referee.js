@@ -9,7 +9,7 @@
   var STORE = 'amz-referee', code = location.hash.slice(1);
   var MAX_TIMEOUTS = 3, MAX_TW = 2;
   var app = document.getElementById('app');
-  var board = null, notice = '', court = '', query = '', sending = false, screen = '', scored = '';
+  var board = null, notice = '', court = '', query = '', sending = false, screen = '', scored = '', showAll = false;
   // {name, court, target, byTwo, draft, sheets: [{id, sheet, label, state}]}; state: queued, sent, applied, review, dismissed, refused.
   var saved = Object.assign({ name: '', draft: null, sheets: [] }, readJSON(STORE));
   court = saved.court || '';
@@ -126,7 +126,7 @@
   // ---- Screens ----
   function render() {
     var draft = saved.draft, next, html;
-    if (!saved.name) { next = 'name'; html = nameHTML(); }
+    if (!draft && !isKnown()) { next = 'name'; html = nameHTML(); }
     else if (draft) { next = draft.step; html = { setup: setupHTML, place: placeHTML, score: scoreHTML, end: endHTML, sign: signHTML }[draft.step](draft); }
     else { next = 'pick'; html = pickHTML(); }
     var active = document.activeElement, focus = next === screen && active && active.dataset ? active.dataset.focus || active.id : null;
@@ -152,9 +152,19 @@
   function icon(name) { return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>'; }
   function button(act, kind, label, more) { return '<button class="btn ' + kind + '" data-act="' + act + '"' + (more || '') + '>' + label + '</button>'; }
 
+  // Referees the organiser has named choose themselves from the list; a stand-in types a name, for this code only.
+  function named() { return (board && board.referees) || []; }
+  function isKnown() { return !!saved.name && (!named().length || named().indexOf(saved.name) >= 0 || saved.guest === code); }
+
   function nameHTML() {
+    if (named().length && saved.guest !== code) {
+      return '<div class="blue">' + h1('Bạn là trọng tài nào?') + '<p>' + esc(board.name) + '</p></div>' + noticeHTML() + '<div class="pair">' + named().map(function(n, i) {
+        return button('claim', 'wide', esc(n), ' data-index="' + i + '"');
+      }).join('') + '</div>' + button('guest', 'wide small', 'Không có tên tôi');
+    }
     return '<div class="blue">' + h1('Bảng điểm trọng tài') + (board ? '<p>' + esc(board.name) + '</p>' : '') + '</div>' + noticeHTML() +
-      '<label for="ref-name">Tên trọng tài</label><input type="text" id="ref-name" maxlength="60" autocomplete="name">' + button('name', 'go wide', 'Bắt đầu');
+      '<label for="ref-name">Tên trọng tài</label><input type="text" id="ref-name" maxlength="60" autocomplete="name">' + button('name', 'go wide', 'Bắt đầu') +
+      (named().length ? button('rename', 'wide', 'Chọn tên trong danh sách') : '');
   }
 
   function matchList() {
@@ -163,10 +173,23 @@
   function isReported(id) { return saved.sheets.some(function(s) { return s.sheet.match_id === id && s.state !== 'dismissed' && s.state !== 'refused'; }); }
   function infoText(m) { return [m.time ? m.time.substring(11, 16) : '', m.court ? 'Sân ' + m.court : 'Chưa có sân', m.event, m.place, m.number ? 'Trận ' + m.number : ''].filter(Boolean).join(', '); }
 
+  function isMine(m) { return m.referee === saved.name; }
+  function onlyMine() { return named().indexOf(saved.name) >= 0 && !showAll; }
+  function openList() { return matchList().filter(function(m) { return !m.done && !isReported(m.id) && (!onlyMine() || isMine(m)); }); }
+
+  function mineHTML() {
+    var places = [], all = matchList().filter(isMine), open = openList();
+    all.forEach(function(m) { var place = m.event + ', ' + m.place; if (places.indexOf(place) < 0) places.push(place); });
+    return (places.length ? '<h2>Bạn phụ trách</h2><p>' + places.map(esc).join('<br>') + '</p>' : '') + '<div id="ref-list">' +
+      (open.length ? listHTML(open) : '<p class="note">' + (all.length ? 'Bạn đã chấm xong các trận được giao.' : 'Ban tổ chức chưa giao trận cho bạn.') + '</p>') + '</div>' + button('others', 'wide', 'Xem trận khác', ' data-focus="others"');
+  }
+
   function pickHTML() {
     var html = '<div class="head"><div>' + h1('Chào ' + saved.name) + '<p class="meta">' + (board ? esc(board.name) : '') + '</p></div>' + button('rename', 'small', 'Đổi tên') + '</div>' + noticeHTML();
-    if (board) {
-      var open = matchList().filter(function(m) { return !m.done && !isReported(m.id); }), count = {};
+    if (board && onlyMine()) html += mineHTML();
+    else if (board) {
+      var open = openList(), count = {};
+      if (named().indexOf(saved.name) >= 0) html += button('others', 'wide', 'Về trận của tôi', ' data-focus="others"');
       open.forEach(function(m) { count[m.court || 0] = (count[m.court || 0] || 0) + 1; });
       if (court !== '' && !count[court]) court = '';
       html += '<h2 id="ref-courts">Bạn đang ở sân nào?</h2><div class="choices" role="group" aria-labelledby="ref-courts">' + [''].concat(Object.keys(count).sort(function(a, b) { return a - b; })).map(function(c) {
@@ -181,15 +204,15 @@
   function teamsHTML(m) { return '<strong>' + esc(m.names_a.join(' - ')) + '</strong> <span class="vs">gặp</span> <strong>' + esc(m.names_b.join(' - ')) + '</strong>'; }
   function listHTML(open) {
     var list = open.filter(function(m) {
-      return (court === '' || String(m.court || 0) === court) && plain(m.names_a.concat(m.names_b).join(' ')).indexOf(plain(query.trim())) >= 0;
+      return onlyMine() || (court === '' || String(m.court || 0) === court) && plain(m.names_a.concat(m.names_b).join(' ')).indexOf(plain(query.trim())) >= 0;
     }).sort(function(a, b) { return (a.time || '9').localeCompare(b.time || '9') || (a.court || 99) - (b.court || 99) || (a.number || 0) - (b.number || 0); });
     if (!list.length) return '<p class="note">Không có trận nào đang chờ chấm ở đây.</p>';
     return list.map(function(m, i) {
-      var teams = teamsHTML(m), id = ' data-id="' + esc(m.id) + '"';
+      var teams = teamsHTML(m), whose = m.referee && !isMine(m) ? '. Trọng tài: ' + m.referee : '', id = ' data-id="' + esc(m.id) + '"';
       if (i === 0 && !query.trim()) {
-        return '<section class="match next blue"><p class="lead">Trận tiếp theo' + (Number(court) ? ' ở sân ' + court : '') + '</p>' + teams + '<p class="meta">' + esc(infoText(m)) + '</p>' + button('match', 'go wide', 'Chấm trận này', id) + '</section>';
+        return '<section class="match next blue"><p class="lead">Trận tiếp theo' + (Number(court) && !onlyMine() ? ' ở sân ' + court : '') + '</p>' + teams + '<p class="meta">' + esc(infoText(m) + whose) + '</p>' + button('match', 'go wide', 'Chấm trận này', id) + '</section>';
       }
-      return '<button class="match row" data-act="match"' + id + '><span class="meta">' + esc(infoText(m)) + '</span><br>' + teams + '</button>';
+      return '<button class="match row" data-act="match"' + id + '><span class="meta">' + esc(infoText(m) + whose) + '</span><br>' + teams + '</button>';
     }).join('');
   }
 
@@ -328,7 +351,10 @@
       if (!name) { document.getElementById('ref-name').focus(); return; }
       saved.name = name;
     },
-    'rename': function() { saved.name = ''; },
+    'claim': function(e) { saved.name = named()[Number(e.index)]; saved.guest = ''; showAll = false; },
+    'guest': function() { saved.name = ''; saved.guest = code; },
+    'rename': function() { saved.name = ''; saved.guest = ''; },
+    'others': function() { showAll = !showAll; },
     'court': function(e) { court = saved.court = e.court; },
     'reload': function() { refresh(); },
     'retry': function(e) { saved.sheets.find(function(s) { return s.id === e.id; }).state = 'queued'; sendSheets(); },
@@ -397,7 +423,7 @@
   app.addEventListener('input', function(e) {
     if (e.target.id !== 'ref-search') return;
     query = e.target.value;
-    document.getElementById('ref-list').innerHTML = listHTML(matchList().filter(function(m) { return !m.done && !isReported(m.id); }));
+    document.getElementById('ref-list').innerHTML = listHTML(openList());
   });
   app.addEventListener('keydown', function(e) { if (e.key === 'Enter' && e.target.id === 'ref-name') app.querySelector('[data-act="name"]').click(); });
 
@@ -406,7 +432,7 @@
 
   async function refresh() {
     await loadBoard();
-    if (screen !== 'name' && screen !== 'sign') render();
+    if (screen === 'name' ? !document.getElementById('ref-name') : screen !== 'sign') render();
     await sendSheets();
   }
 

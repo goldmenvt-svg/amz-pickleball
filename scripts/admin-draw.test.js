@@ -714,6 +714,40 @@ check('sơ đồ theo số đội đi tiếp: đủ hạng, đúng luật, đọ
   }
   assert.strictEqual(h.advanceCount(['r1g0', 'r2g1', 'r1g1', 'r3g0'], 2), null);
 });
+// ---- Giao bảng cho trọng tài ----
+const dutyData = () => {
+  const evs = [{ id: 'e1', name: 'Đôi nam' }, { id: 'e2', name: 'Đôi nữ', format: 'round_robin' }, { id: 'e3', name: 'Chưa chốt' }];
+  const grs = [{ id: 'gb', event_id: 'e1', name: 'Bảng B', group_order: 2 }, { id: 'ga', event_id: 'e1', name: 'Bảng A', group_order: 1 }, { id: 'gc', event_id: 'e2', name: 'Vòng tròn', group_order: 1 }];
+  const list = [];
+  [['ga', 'e1', 6], ['gb', 'e1', 6], ['gc', 'e2', 3]].forEach(([g, e, n]) => { for (let i = 0; i < n; i++) list.push({ id: g + i, event_id: e, group_id: g, round_type: 'group', match_number: i + 1, scheduled_time: '2030-01-05T0' + (7 + Math.floor(i / 2)) + ':00', status: 'scheduled' }); });
+  return [evs, grs, list];
+};
+check('giao trọng tài: mỗi bảng một việc, vòng loại giao sau được', () => {
+  const d = plain(h.refereeDuties(...dutyData()));
+  assert.deepStrictEqual(d.map((x) => [x.key, x.name, x.matches.length, x.optional]), [['e1:1', 'Bảng A', 6, false], ['e1:2', 'Bảng B', 6, false], ['e1:ko', 'Vòng loại trực tiếp', 0, true], ['e2:1', 'Vòng tròn', 3, false]]);
+  assert.deepStrictEqual(plain(h.uncoveredDuties(d, { 'e1:1': ['An'], 'e1:2': [] })).map((x) => x.key), ['e1:2', 'e2:1']);
+});
+check('hai trọng tài một bảng: chia xen kẽ, không ai hai trận cùng giờ; một người hai bảng nhận đủ', () => {
+  const d = plain(h.refereeDuties(...dutyData()));
+  const by = plain(h.assignMatches(d, { 'e1:1': ['An', 'Bình'], 'e1:2': ['Cúc'], 'e2:1': ['Cúc'] }));
+  assert.deepStrictEqual(['ga0', 'ga1', 'ga2', 'ga3', 'ga4', 'ga5'].map((id) => by[id]), ['An', 'Bình', 'An', 'Bình', 'An', 'Bình']);
+  assert.strictEqual(Object.values(by).filter((n) => n === 'Cúc').length, 9);
+  const clash = plain(h.refereeClashes(d, by));
+  assert.ok(clash.every((c) => c.name === 'Cúc'));
+  assert.deepStrictEqual(clash.map((c) => [c.time, c.count]), [['2030-01-05T07:00', 4], ['2030-01-05T08:00', 3], ['2030-01-05T09:00', 2]]);
+});
+check('chia đều: bảng nào cũng có người, ai cũng có việc, số trận không lệch nhiều', () => {
+  const d = plain(h.refereeDuties(...dutyData()));
+  for (const n of [1, 2, 3, 4, 8]) {
+    const names = Array.from({ length: n }, (_, i) => 'TT' + i), share = plain(h.shareDuties(d, names));
+    assert.deepStrictEqual(plain(h.uncoveredDuties(d, share)), [], n + ' người');
+    assert.deepStrictEqual([...new Set(Object.values(share).flat())].sort(), names, n + ' người');
+  }
+  assert.deepStrictEqual(plain(h.shareDuties(d, [])), {});
+});
+check('tên trọng tài: mỗi dòng một người, bỏ số thứ tự, trùng tên và dòng trống', () => {
+  assert.deepStrictEqual(plain(h.parseRefereeNames(' 1. Nguyễn  An \n\n2) Bình\nbình\n- Cúc\n')), ['Nguyễn An', 'Bình', 'Cúc']);
+});
 // ---- Bản chia bảng của ban tổ chức ----
 const readList = (text, doubles = true) => plain(h.parseGroupList(text.split('\n').map((l) => l.split('\t')), doubles));
 const listShape = (r) => r.groups.map((g) => [g.letter, g.court, g.teams.map((t) => t.names.join('/'))]);

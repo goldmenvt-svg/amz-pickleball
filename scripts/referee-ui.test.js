@@ -99,6 +99,48 @@ check('trận 1 game: chấm, ký, gửi đủ thông tin', async ({ page, serve
   assert.ok(core.refSafeSignature(sheet.signature) && sheet.signature.length < 60000);
   assert.strictEqual(await page.locator(act('match', '[data-id="m1"]')).count(), 0, 'trận vừa gửi không còn trong danh sách');
 });
+const duties = (server) => Object.assign(server.boards[CODE], { referees: ['Trọng tài A', 'Trọng tài B'], matches: { m1: { ...MATCHES.m1, referee: 'Trọng tài A' }, m2: { ...MATCHES.m2, referee: null }, m3: { ...MATCHES.m3, done: false, referee: 'Trọng tài B' } } });
+const claim = async (page, server) => { duties(server); await page.reload(); await page.waitForSelector(act('claim')); };
+check('đã giao việc: chạm tên mình, chỉ thấy trận của mình, phiếu ghi đúng tên', async ({ page, server }) => {
+  await claim(page, server);
+  assert.strictEqual(await page.locator('#ref-name').count(), 0, 'không phải gõ tên');
+  assert.ok(await page.$$eval('[data-act="claim"]', (els) => els.every((e) => e.offsetHeight >= 44)));
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'claim.png') });
+  await page.click(act('claim', '[data-index="0"]'));
+  assert.match(await text(page), /Bạn phụ trách[\s\S]*Bảng A/);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'mine.png') });
+  assert.deepStrictEqual(await page.$$eval('[data-act="match"]', (els) => els.map((e) => e.dataset.id)), ['m1']);
+  await toScore(page);
+  await points(page, 11, 0);
+  await page.click(act('game-done'));
+  await page.click(act('to-sign'));
+  await sign(page);
+  await page.click(act('submit'));
+  await sent(page);
+  assert.strictEqual(Object.values(server.sheets)[0].referee, 'Trọng tài A');
+  assert.match(await text(page), /đã chấm xong/);
+});
+check('chấm thay: xem trận khác thấy hết và biết trận của ai', async ({ page, server }) => {
+  await claim(page, server);
+  await page.click(act('claim', '[data-index="0"]'));
+  await page.click(act('others'));
+  assert.deepStrictEqual((await page.$$eval('[data-act="match"]', (els) => els.map((e) => e.dataset.id))).sort(), ['m1', 'm2', 'm3']);
+  assert.match(await text(page), /Trọng tài B/);
+  await page.click(act('others'));
+  assert.strictEqual(await page.locator(act('match')).count(), 1);
+});
+check('không có tên trong danh sách: gõ tên, thấy mọi trận; tên cũ của máy không tự vào giải mới', async ({ page, server }) => {
+  await start(page);
+  await claim(page, server);
+  await page.click(act('guest'));
+  await page.click(act('rename'));
+  await page.click(act('guest'));
+  await page.fill('#ref-name', 'Người thay');
+  await page.click(act('name'));
+  assert.strictEqual(await page.locator(act('match')).count(), 3);
+  await page.reload();
+  await page.waitForSelector(act('match'));
+});
 // Ghi lại tiếng, rung, lời đọc thay cho loa thật.
 const listen = (page, voices = ['vi-VN']) => page.evaluate((langs) => {
   window.heard = { tones: 0, buzz: [], said: [] };

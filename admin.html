@@ -695,6 +695,13 @@ var _fsdb = firebase.firestore();
   .ref-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
   .ref-bar .btn, #referee-body .btn, .ref-sheet .btn { min-height: 44px; }
   .ref-review { margin-top: 10px; }
+  #referee-body h4 { margin: 20px 0 6px; font-size: 16px; }
+  #ref-names { font-size: 16px; }
+  .ref-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 18px; }
+  .ref-duty { padding: 10px 0 14px; border-top: 1px solid var(--border); }
+  .ref-duty p { margin: 0 0 8px; }
+  .ref-duty .tour-chip, .ref-load { overflow-wrap: anywhere; }
+  .ref-load { margin: 4px 0 14px 18px; }
   .ref-sheet { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; }
   .ref-sheet > div { min-width: 0; overflow-wrap: anywhere; }
   .ref-sheet + .ref-sheet { border-top: 1px solid #e8c79a; }
@@ -799,6 +806,7 @@ var _fsdb = firebase.firestore();
   .ref-bar > span { min-width: 0; line-height: 1.35; }
   .ref-bar .tour-meta { display: block; }
   .ref-bar .btn { flex: none; }
+  .ref-bar .tour-actions { justify-content: flex-end; }
   .ref-live::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 10px; border-radius: 50%; background: #4fa546; box-shadow: 0 0 0 4px rgba(79, 165, 70, 0.22); }
   .tour-tabs { margin: 16px 0 20px; padding: 5px; border: 0; border-radius: 18px; background: #dce6ef; }
   .tour-tabs [role="tablist"] { flex: 1; gap: 2px; }
