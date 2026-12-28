@@ -645,6 +645,9 @@ var _fsdb = firebase.firestore();
   button.mcard { cursor: pointer; border-color: var(--accent-ink); }
   button.mcard:hover { background: #e4eef8; }
   .mcard.is-hit { outline: 3px solid var(--blue); outline-offset: 1px; }
+  .ref-by { display: block; margin: 0 0 6px; font-size: 14px; font-weight: 600; color: var(--accent-ink); overflow-wrap: anywhere; }
+  .ref-by:empty { display: none; }
+  .mrow > .ref-by { padding: 0 16px; }
   .mcard-top { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 13px; color: var(--muted); }
   .mcard.ready .mcard-state { color: var(--accent-ink); font-weight: 700; }
   .mcard.done .mcard-state { color: #17683a; }

@@ -236,26 +236,24 @@ check('vắng mặt rồi tới kịp: vào game 2 với game 1 thua 0–11', as
   assert.match(await text(page), /0–11/);
 });
 
-check('chấm thay: xem trận khác thấy hết và biết trận của ai', async ({ page, server }) => {
+check('chỉ nhận trận của bảng mình: không có lối sang bảng khác, đổi phân công là danh sách đổi theo', async ({ page, server }) => {
   await claim(page, server);
   await page.click(act('claim', '[data-index="0"]'));
-  await page.click(act('others'));
-  assert.deepStrictEqual((await page.$$eval('[data-act="match"]', (els) => els.map((e) => e.dataset.id))).sort(), ['m1', 'm2', 'm3']);
-  assert.match(await text(page), /Trọng tài B/);
-  await page.click(act('others'));
-  assert.strictEqual(await page.locator(act('match')).count(), 1);
+  assert.strictEqual(await page.locator(act('others')).count(), 0);
+  assert.doesNotMatch(await text(page), /Trọng tài B/);
+  server.boards[CODE].matches.m2.referee = 'Trọng tài A';
+  server.boards[CODE].matches.m1.referee = 'Trọng tài B';
+  await page.click(act('reload'));
+  await page.waitForSelector(act('match', '[data-id="m2"]'));
+  assert.deepStrictEqual(await page.$$eval('[data-act="match"]', (els) => els.map((e) => e.dataset.id)), ['m2']);
 });
-check('không có tên trong danh sách: gõ tên, thấy mọi trận; tên cũ của máy không tự vào giải mới', async ({ page, server }) => {
+check('không có tên trong danh sách thì không vào được, kể cả máy cũ từng gõ tên', async ({ page, server }) => {
   await start(page);
   await claim(page, server);
-  await page.click(act('guest'));
-  await page.click(act('rename'));
-  await page.click(act('guest'));
-  await page.fill('#ref-name', 'Người thay');
-  await page.click(act('name'));
-  assert.strictEqual(await page.locator(act('match')).count(), 3);
-  await page.reload();
-  await page.waitForSelector(act('match'));
+  assert.strictEqual(await page.locator(act('guest')).count(), 0);
+  assert.strictEqual(await page.locator('#ref-name').count(), 0);
+  assert.match(await text(page), /Không thấy tên mình\? Hãy báo ban tổ chức/);
+  assert.strictEqual(await page.locator(act('match')).count(), 0);
 });
 // Ghi lại tiếng, rung, lời đọc thay cho loa thật.
 const listen = (page, voices = ['vi-VN']) => page.evaluate((langs) => {

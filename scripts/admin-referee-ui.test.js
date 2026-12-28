@@ -89,6 +89,32 @@ check('chia đều giúp tôi: bảng nào cũng có người', async (page) => 
   await page.waitForFunction(() => (window.__store.settings[0].duties['e1:1'] || []).length === 2);
   assert.ok(!await page.isDisabled(act('ref-create')));
 }, { data: Object.assign(noCode(), { settings: [{ id: 'referees_t1', names: ['A', 'B'], duties: {} }] }) });
+check('giao xong: tên trọng tài hiện ngay ở bảng và từng trận trên sơ đồ, lịch và xếp hạng', async (page) => {
+  const refs = (sel) => page.$$eval(sel, (els) => els.map((e) => e.textContent));
+  await openTour(page, 'bracket');
+  assert.deepStrictEqual(await refs('.group-card h3 + .ref-by'), ['Chưa có trọng tài']);
+  await page.click(act('ref-assign'));
+  await page.click(act('ref-duty', '[data-key="e1:1"][data-name="A"]'));
+  await page.waitForFunction(() => document.querySelector('.group-card h3 + .ref-by').textContent === 'Trọng tài: A');
+  await page.click(act('ref-duty', '[data-key="e1:1"][data-name="B"]'));
+  await page.waitForFunction(() => document.querySelector('.group-card h3 + .ref-by').textContent === 'Trọng tài: A, B');
+  await page.evaluate(() => document.querySelector('#modal-referee [data-modal-close], #modal-referee .modal-close').click());
+  const open = await page.evaluate(() => RefereeUI && window.__store.matches.filter((m) => m.status !== 'completed').length);
+  const names = (await refs('.mcard .ref-by')).filter(Boolean);
+  assert.strictEqual(names.length, open, 'trận đã xong không ghi tên');
+  assert.deepStrictEqual([...new Set(names)].sort(), ['Trọng tài: A', 'Trọng tài: B']);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'ref-bracket.png'), fullPage: true });
+  await openTour(page, 'matches');
+  assert.deepStrictEqual(await refs('.tour-block h2 + .ref-by'), ['Trọng tài: A, B']);
+  assert.strictEqual((await refs('.mrow .ref-by')).filter(Boolean).length, open);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'ref-list.png'), fullPage: true });
+  await openTour(page, 'standings');
+  assert.deepStrictEqual(await refs('.group-card h3 + .ref-by'), ['Trọng tài: A, B']);
+}, { data: setup((d) => { d.settings = [{ id: 'referees_t1', names: ['A', 'B'], duties: {} }]; }) });
+check('chưa lập danh sách trọng tài thì sơ đồ không ghi gì thêm', async (page) => {
+  await openTour(page, 'bracket');
+  assert.strictEqual((await page.$$eval('.ref-by', (els) => els.map((e) => e.textContent))).join(''), '');
+}, { data: setup() });
 check('đổi mã: mã cũ hết dùng; tắt: không còn mã', async (page) => {
   await openTour(page);
   await page.click(act('ref-open'));

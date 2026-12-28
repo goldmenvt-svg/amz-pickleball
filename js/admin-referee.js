@@ -78,6 +78,7 @@ var RefereeUI = {
     if (this.syncing) return this.syncing;
     this.syncing = syncBoards();
     try { await this.syncing; } finally { this.syncing = null; }
+    drawRefereeNames(); // a new match time can change whose turn it is
   },
 
   board: function(tId) { return this.boards.find(function(b) { return b.tournament_id === tId; }); },
@@ -85,6 +86,7 @@ var RefereeUI = {
   draw: function() {
     var box = document.getElementById('tour-referee');
     if (!box || !TourUI.isOpen()) return;
+    drawRefereeNames();
     var html = this.html(TourUI.state.tournamentId);
     if (box.dataset.shown === html) return;
     var focus = box.contains(document.activeElement);
@@ -143,6 +145,32 @@ function refereePlan(tId) {
   var duties = refereeDuties(events.filter(function(e) { return e.tournament_id === tId; }), groups, matches);
   var missing = uncoveredDuties(duties, given);
   return { names: roster.names || [], given: given, duties: duties, missing: missing, by: assignMatches(duties, given), ready: duties.length > 0 && !missing.length && (roster.names || []).length > 0 };
+}
+
+// Who referees a group or a match, written on the bracket and the match list. draw() refreshes them in place.
+function groupRefereeText(group) {
+  var ev = events.find(function(e) { return e.id === group.event_id; });
+  if (!ev) return '';
+  var plan = refereePlan(ev.tournament_id), given = plan.given[ev.id + ':' + group.group_order] || [];
+  return !plan.names.length ? '' : given.length ? 'Trọng tài: ' + given.join(', ') : 'Chưa có trọng tài';
+}
+
+function matchRefereeText(match) {
+  var ev = events.find(function(e) { return e.id === match.event_id; });
+  var name = ev && matchState(match) !== 'done' && refereePlan(ev.tournament_id).by[match.id];
+  return name ? 'Trọng tài: ' + name : '';
+}
+
+function groupRefereeHTML(group) { return '<p class="ref-by" data-ref-group="' + esc(group.id) + '">' + esc(groupRefereeText(group)) + '</p>'; }
+function matchRefereeHTML(match) { return '<span class="ref-by" data-ref-match="' + esc(match.id) + '">' + esc(matchRefereeText(match)) + '</span>'; }
+
+function drawRefereeNames() {
+  document.querySelectorAll('.ref-by').forEach(function(el) {
+    var id = el.dataset.refGroup || el.dataset.refMatch, isGroup = !!el.dataset.refGroup;
+    var item = (isGroup ? groups : matches).find(function(x) { return x.id === id; });
+    var text = !item ? '' : isGroup ? groupRefereeText(item) : matchRefereeText(item);
+    if (el.textContent !== text) el.textContent = text;
+  });
 }
 
 async function saveRoster(tId, names, given) {

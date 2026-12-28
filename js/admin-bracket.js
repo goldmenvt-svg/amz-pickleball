@@ -1,7 +1,7 @@
 // "Sơ đồ" tab of the tournament page: draw, swap teams, confirm, then the saved groups and knockout tree.
 // Drafts stay in memory until confirmed. Data and saving helpers are globals of admin.html.
 
-/* global withdrawnTeams, INCIDENT_LABELS, document, confirm, _fsdb, loadAll, players, registrations, readPlayerFile, getPlayerNameById, pairMemberResolver, parseGroupList, matchGroupList, TourUI, groups:writable, matches:writable, events, esc, toast, showToastError, showLoading, openModal, closeModal, getOpenModal, refreshTournamentPage, matchCardHTML,
+/* global groupRefereeHTML, withdrawnTeams, INCIDENT_LABELS, document, confirm, _fsdb, loadAll, players, registrations, readPlayerFile, getPlayerNameById, pairMemberResolver, parseGroupList, matchGroupList, TourUI, groups:writable, matches:writable, events, esc, toast, showToastError, showLoading, openModal, closeModal, getOpenModal, refreshTournamentPage, matchCardHTML,
    getTeamName, getTeamElo, getTeamClubs, getConfirmedTeamsForDraw, isDoublesEvent, roundLabelVi, drawEntriesKey, bracketRevision, newDocId, savedDoc, commitDraw, reloadAfterRemoteChange,
    generateKnockout, resetBracket, submitScore, scoreSideHTML, rememberScoreDraft, showSaveLabel, _scoreDrafts,
    getEventSettings, MAX_GROUPS, suggestGroupCount, validateGroupCount, validateDraw, countDrawMatches, groupSizes, groupSizesText, advancingRanks, newDrawSeed, planDraw, listClubConflicts, previewGroupKnockout,
@@ -448,7 +448,7 @@ function mixedGames(list) {
 }
 
 function groupCardHTML(group, evMatches, advancing) {
-  return '<section class="card group-card"><h3>' + esc(group.name) + '</h3>' + groupTableHTML(group, evMatches, advancing) +
+  return '<section class="card group-card"><h3>' + esc(group.name) + '</h3>' + groupRefereeHTML(group) + groupTableHTML(group, evMatches, advancing) +
     '<div class="match-grid">' + groupMatches(group, evMatches).map(function(m) { return matchCardHTML(m, isSearchHit(m)); }).join('') + '</div></section>';
 }
 

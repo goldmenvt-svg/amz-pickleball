@@ -1,7 +1,7 @@
 // Tournament page of admin.html: tournament cards, the 3-step "create" dialog and the "Đội" tab.
 // The "Sơ đồ" tab lives in admin-bracket.js, "Lịch & điểm" and "Xếp hạng" in admin-matches.js. Data and saving helpers are globals of admin.html.
 
-/* global withdrawnTeams, INCIDENT_LABELS, window, document, sessionStorage, setTimeout, confirm, firebase, _fsdb, _contactsAvailable, players, tournaments, events, registrations, groups, matches, webRegistrations,
+/* global matchRefereeHTML, withdrawnTeams, INCIDENT_LABELS, window, document, sessionStorage, setTimeout, confirm, firebase, _fsdb, _contactsAvailable, players, tournaments, events, registrations, groups, matches, webRegistrations,
    currentTournamentId:writable, currentEventId:writable, _bracketEventId:writable, esc, toast, showToastError, showLoading, showPage, goPage, openModal, closeModal, getOpenModal, loadAll,
    getTeamName, isDoublesEvent, eventTypeName, tournamentStatusName, tournamentStatusClass, statusLabel, formatDateDMY, syncDateDmyDisplay, eventsOfTournament, newDocId,
    openTournamentModal, deleteTournament, openEventModal, deleteEvent, approveWebReg, rejectWebReg, webRegPhotoHtml, webRegGender, confirmPayment, checkinReg, rejectReg2, deleteReg2, openReg2Modal,
@@ -247,7 +247,7 @@ function matchCardHTML(match, isHit, cell) {
   var ready = state === 'ready';
   return '<' + (ready ? 'button type="button" data-action="score"' : 'div') + ' class="mcard ' + state + (isHit ? ' is-hit' : '') + '" data-id="' + esc(match.id) + '"' + (ready ? '' : ' tabindex="-1"') + '>' +
     (ready ? '<span class="visually-hidden">Nhập điểm trận: </span>' : '') +
-    '<span class="mcard-top"><span>' + esc(cell ? [cell.code, info].filter(Boolean).join(' · ') : info || 'Chưa xếp lịch') + '</span><span class="mcard-state">' + (match.incident ? INCIDENT_LABELS[match.incident.type] : MATCH_STATE_LABELS[state]) + '</span></span>' +
+    '<span class="mcard-top"><span>' + esc(cell ? [cell.code, info].filter(Boolean).join(' · ') : info || 'Chưa xếp lịch') + '</span><span class="mcard-state">' + (match.incident ? INCIDENT_LABELS[match.incident.type] : MATCH_STATE_LABELS[state]) + '</span></span>' + matchRefereeHTML(match) +
     side(match.team_a_id, match.score_a, cell && cell.fromA) + side(match.team_b_id, match.score_b, cell && cell.fromB) + '</' + (ready ? 'button' : 'div') + '>';
 }
 
