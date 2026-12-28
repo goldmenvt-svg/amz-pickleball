@@ -17,7 +17,7 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 
 const adminScripts = fs.readdirSync(path.join(__dirname, '..', 'js')).filter((name) => name.startsWith('admin-'));
 check('mọi tệp của admin nằm sau lớp mật khẩu như admin.html', () => {
-  assert.strictEqual(adminScripts.length, 7);
+  assert.strictEqual(adminScripts.length, 10);
   const matcher = /matcher:\s*\[([^\]]*)\]/.exec(read('middleware.js'))[1];
   for (const name of adminScripts) assert.ok(matcher.includes(`'/js/${name}'`), name);
 });

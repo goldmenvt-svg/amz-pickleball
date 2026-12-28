@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#17539a">
+<title>Sơ đồ thi đấu | AMZ Pickleball</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..100,700..900&family=Be+Vietnam+Pro:wght@400;600;700;800&display=swap">
+<style>
+  :root { --court: #17539a; --deep: #0c2f5c; --ink: #08182a; --ball: #cdf23f; --soft: #e8eef4; --muted: #4a5d72; --page: #f1f4f8; }
+  * { box-sizing: border-box; margin: 0; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { background: var(--page); color: var(--ink); font: 400 16px/1.5 'Be Vietnam Pro', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  header { background: var(--court); color: #fff; padding: 22px 16px 24px; }
+  header > div, main { max-width: 1120px; margin: 0 auto; }
+  main { max-width: 1152px; padding: 16px 16px 48px; }
+  h1 { font-size: clamp(25px, 5vw, 40px); line-height: 1.2; font-weight: 800; overflow-wrap: anywhere; }
+  h2 { font-size: 22px; line-height: 1.3; font-weight: 800; margin: 28px 0 12px; }
+  h3 { font-size: 18px; line-height: 1.35; font-weight: 700; }
+  header p { margin-top: 4px; font-weight: 600; }
+  label { display: block; margin: 18px 0 6px; font-weight: 700; }
+  input { width: 100%; max-width: 520px; min-height: 52px; padding: 10px 16px; border: 2px solid #fff; border-radius: 16px; background: #fff; color: var(--ink); font: inherit; }
+  button { min-height: 48px; padding: 8px 18px; border: 0; border-radius: 16px; background: #dbe5ee; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+  button:active { transform: scale(0.97); }
+  :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 2px #fff; }
+  .events { display: flex; flex-wrap: wrap; gap: 8px; }
+  .note { padding: 14px 16px; border-radius: 16px; background: #fff; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin-top: 28px; }
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); align-items: start; }
+  .group { padding: 16px; border-radius: 18px; background: #fff; }
+  table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 15px; }
+  th { padding: 6px 4px; text-align: left; font-size: 13px; color: var(--muted); }
+  td { padding: 9px 4px; border-top: 1px solid #dfe6ee; vertical-align: top; overflow-wrap: anywhere; }
+  th:nth-child(n+3), td:nth-child(n+3) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  tr.goes td { font-weight: 700; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 8px; background: #dff2e2; color: #145a31; font-size: 13px; font-weight: 700; }
+  .tag.out { background: #fbe1e1; color: #8c1c1c; }
+  .match { padding: 12px 14px; border-radius: 16px; background: #fff; }
+  .match.live { background: var(--court); color: #fff; }
+  .match.live .muted { color: #fff; }
+  .match > p:first-child { display: flex; justify-content: space-between; gap: 10px; }
+  .match strong.state { flex: none; }
+  .side { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; line-height: 1.35; }
+  .side span:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .side .score { font: 800 20px/1.2 Archivo, sans-serif; font-variant-numeric: tabular-nums; }
+  .side.won { font-weight: 800; }
+  .side.empty { color: var(--muted); }
+  details { margin-top: 10px; }
+  summary { display: flex; align-items: center; min-height: 44px; font-weight: 700; color: var(--court); cursor: pointer; }
+  details .match { margin-top: 8px; background: var(--soft); }
+  details .match.live { background: var(--court); }
+  .rounds { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 12px; }
+  .round { flex: 0 0 min(78vw, 270px); display: flex; flex-direction: column; }
+  .cells { flex: 1; display: flex; flex-direction: column; margin-top: 8px; }
+  .cell { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 6px 0; }
+  .bye { padding: 12px 14px; border: 2px dashed #b9c9d8; border-radius: 16px; }
+</style>
+</head>
+<body>
+<header><div>
+  <h1 id="name" tabindex="-1">Sơ đồ thi đấu</h1>
+  <p id="info"></p>
+  <label for="find">Tìm trận của bạn</label>
+  <input type="search" id="find" autocomplete="off" placeholder="Gõ tên VĐV, không cần dấu">
+</div></header>
+<main>
+  <p id="status" role="status" class="note">Đang tải…</p>
+  <div id="view"></div>
+  <div class="foot"><button type="button" id="again">Tải lại</button><span id="when" class="muted"></span></div>
+  <noscript><p class="note">Hãy bật JavaScript để xem sơ đồ.</p></noscript>
+</main>
+<script src="/js/referee-core.js"></script>
+<script src="/js/public-draw.js"></script>
+</body>
+</html>

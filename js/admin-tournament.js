@@ -1,14 +1,14 @@
 // Tournament page of admin.html: tournament cards, the 3-step "create" dialog and the "Đội" tab.
 // The "Sơ đồ" tab lives in admin-bracket.js, "Lịch & điểm" and "Xếp hạng" in admin-matches.js. Data and saving helpers are globals of admin.html.
 
-/* global matchRefereeHTML, withdrawnTeams, INCIDENT_LABELS, window, document, sessionStorage, setTimeout, confirm, firebase, _fsdb, _contactsAvailable, players, tournaments, events, registrations, groups, matches, webRegistrations,
+/* global CourtsUI, matchRefereeHTML, withdrawnTeams, INCIDENT_LABELS, window, document, sessionStorage, setTimeout, confirm, firebase, _fsdb, _contactsAvailable, players, tournaments, events, registrations, groups, matches, webRegistrations,
    currentTournamentId:writable, currentEventId:writable, _bracketEventId:writable, esc, toast, showToastError, showLoading, showPage, goPage, openModal, closeModal, getOpenModal, loadAll,
    getTeamName, isDoublesEvent, eventTypeName, tournamentStatusName, tournamentStatusClass, statusLabel, formatDateDMY, syncDateDmyDisplay, eventsOfTournament, newDocId,
    openTournamentModal, deleteTournament, openEventModal, deleteEvent, approveWebReg, rejectWebReg, webRegPhotoHtml, webRegGender, confirmPayment, checkinReg, rejectReg2, deleteReg2, openReg2Modal,
    findOccupyingRegistrations, splitPlayerRecord, normalizePhone, validPhone, renderPlayers2, renderEloTable, renderRegistrations2, updateCounts2, populateTournamentSelects, updateAutoPairStatus, onImportModeChange, onImportTournamentChange,
    getEventSettings, formatSummary, matchState, MATCH_STATE_LABELS, matchProgress, foldVietnamese, normalizeSeed, validateTournamentForm, buildTournamentSave, waitingTeamLabel, eventWaitingForKnockout, orphanRecords, splitPairName, pairMemberResolver, getPlayerNameById, BracketUI, MatchesUI, RefereeUI */
 
-var TOUR_TABS = [{ id: 'teams', label: 'Đội' }, { id: 'bracket', label: 'Sơ đồ' }, { id: 'matches', label: 'Lịch & điểm' }, { id: 'standings', label: 'Xếp hạng' }];
+var TOUR_TABS = [{ id: 'teams', label: 'Đội' }, { id: 'bracket', label: 'Sơ đồ' }, { id: 'matches', label: 'Lịch & điểm' }, { id: 'courts', label: 'Sân' }, { id: 'standings', label: 'Xếp hạng' }];
 var EVENT_TYPES = ['mens_doubles', 'womens_doubles', 'mixed', 'mens_singles', 'womens_singles'];
 var FORMAT_OPTIONS = [
   { value: 'groups_knockout', name: 'Chia bảng + loại trực tiếp', icon: 'M2 3h12v8H2zM2 21h12v8H2zM14 7h8v18h-8M22 16h8', hint: 'Đấu trong bảng trước, đội đứng đầu vào vòng loại. Cần từ 4 đội.' },
@@ -212,7 +212,7 @@ function refreshTournamentPage() {
   else { panel.removeAttribute('role'); panel.removeAttribute('aria-labelledby'); }
   document.getElementById('tour-body').innerHTML = !ev
     ? '<div class="card empty-state"><p>Giải chưa có nội dung thi đấu nào.</p><button type="button" class="btn btn-primary" data-action="new-event">+ Thêm nội dung</button></div>'
-    : state.tab === 'teams' ? teamsTabHTML(ev) : state.tab === 'bracket' ? BracketUI.html(ev) : state.tab === 'matches' ? MatchesUI.scheduleHTML(ev) : MatchesUI.standingsHTML(ev);
+    : state.tab === 'teams' ? teamsTabHTML(ev) : state.tab === 'bracket' ? BracketUI.html(ev) : state.tab === 'matches' ? MatchesUI.scheduleHTML(ev) : state.tab === 'courts' ? CourtsUI.html(state.tournamentId) : MatchesUI.standingsHTML(ev);
   refreshPairing(ev);
   typed.forEach(function(x) { var el = document.getElementById(x.id); if (el && el.type === x.type) el.value = x.value; });
   if (focus) restoreTourFocus(focus);

@@ -255,6 +255,22 @@ check('không có tên trong danh sách thì không vào được, kể cả má
   assert.match(await text(page), /Không thấy tên mình\? Hãy báo ban tổ chức/);
   assert.strictEqual(await page.locator(act('match')).count(), 0);
 });
+const openOwn = async (page, name) => { await page.goto('about:blank'); await page.goto('http://amz.test/trong-tai.html#' + CODE + '/' + core.refNameKey(name)); await page.waitForSelector('h1'); };
+check('mã riêng: quét là vào thẳng trận của mình, không chọn hay đổi tên được', async ({ page, server }) => {
+  duties(server);
+  await openOwn(page, 'Trọng tài B');
+  assert.match(await text(page), /Chào Trọng tài B/);
+  assert.strictEqual(await page.locator(act('claim')).count() + await page.locator(act('rename')).count(), 0);
+  assert.deepStrictEqual(await page.$$eval('[data-act="match"]', (els) => els.map((e) => e.dataset.id)), ['m3']);
+  await openOwn(page, 'Trọng tài A');
+  assert.match(await text(page), /Chào Trọng tài A/, 'máy đã dùng tên khác vẫn theo mã vừa quét');
+});
+check('mã riêng của người đã bị bỏ khỏi danh sách thì không vào được', async ({ page, server }) => {
+  duties(server);
+  await openOwn(page, 'Trọng tài C');
+  assert.match(await text(page), /không còn trong danh sách/);
+  assert.strictEqual(await page.locator(act('claim')).count() + await page.locator(act('match')).count(), 0);
+});
 // Ghi lại tiếng, rung, lời đọc thay cho loa thật.
 const listen = (page, voices = ['vi-VN']) => page.evaluate((langs) => {
   window.heard = { tones: 0, buzz: [], said: [] };

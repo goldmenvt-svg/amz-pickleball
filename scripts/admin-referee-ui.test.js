@@ -115,6 +115,20 @@ check('chưa lập danh sách trọng tài thì sơ đồ không ghi gì thêm',
   await openTour(page, 'bracket');
   assert.strictEqual((await page.$$eval('.ref-by', (els) => els.map((e) => e.textContent))).join(''), '');
 }, { data: setup() });
+check('mã riêng: chọn từng trọng tài thấy mã và bảng của người đó; vẫn còn mã chung', async (page) => {
+  await openTour(page);
+  await page.click(act('ref-open'));
+  const link = () => page.innerText('.ref-link');
+  const first = await link();
+  assert.match(first, new RegExp('#' + CODE + '/[a-z0-9]+$'));
+  assert.match(await page.innerText('#referee-body'), /Mã riêng của A[\s\S]*Bảng A/);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'own-code.png') });
+  await page.click(act('ref-code', '[data-name="B"]'));
+  assert.notStrictEqual(await link(), first);
+  assert.match(await page.innerText('#referee-body'), /chưa được giao/);
+  await page.click(act('ref-code', '[data-name=""]'));
+  assert.ok((await link()).endsWith('#' + CODE));
+}, { data: setup((d) => { d.settings = [{ id: 'referees_t1', names: ['A', 'B'], duties: { 'e1:1': ['A'] } }]; }) });
 check('đổi mã: mã cũ hết dùng; tắt: không còn mã', async (page) => {
   await openTour(page);
   await page.click(act('ref-open'));

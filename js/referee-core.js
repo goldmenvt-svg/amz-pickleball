@@ -115,9 +115,16 @@ function refFromFirestore(value) {
   return value[Object.keys(value)[0]];
 }
 
+// Says whose personal code a link is. The name itself stays out of the address.
+function refNameKey(name) {
+  var hash = 2166136261, text = String(name).normalize('NFC');
+  for (var i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619) >>> 0;
+  return hash.toString(36).padStart(7, '0');
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
-    REF_TARGETS: REF_TARGETS, refGameWinner: refGameWinner, refGameValid: refGameValid, refNextStep: refNextStep, refSheetResult: refSheetResult,
+    refNameKey: refNameKey, REF_TARGETS: REF_TARGETS, refGameWinner: refGameWinner, refGameValid: refGameValid, refNextStep: refNextStep, refSheetResult: refSheetResult,
     refSwitchAt: refSwitchAt, refSwitchDue: refSwitchDue, refGamesText: refGamesText, refSafeSignature: refSafeSignature, refToFirestore: refToFirestore, refFromFirestore: refFromFirestore
   };
 }

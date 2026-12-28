@@ -1137,6 +1137,42 @@ function previewGroupKnockout(groupCount, settings) {
   return buildKnockoutMatches(slots.map(knockoutSourceLabel), { thirdPlace: settings.thirdPlace });
 }
 
+// ---- Courts on the day ----
+// Who is on each court now, who is waiting, and which waiting match fits each free court.
+// Nobody is offered two courts at once; a match already planned for a court is offered there first.
+function planCourts(list, courtCount, playersOf) {
+  function people(m) { return (playersOf[m.team_a_id] || []).concat(playersOf[m.team_b_id] || []); }
+  var open = (list || []).filter(function(m) { return matchState(m) === 'ready'; });
+  var on = {}, playing = {}, count = courtCount;
+  open.forEach(function(m) {
+    var c = Number(m.court_number);
+    if (!m.on_court_at || !c || on[c]) return;
+    on[c] = m;
+    count = Math.max(count, c);
+    people(m).forEach(function(p) { playing[p] = c; });
+  });
+  var queue = open.filter(function(m) { return on[Number(m.court_number)] !== m; }).sort(function(a, b) {
+    return String(a.scheduled_time || '9').localeCompare(String(b.scheduled_time || '9')) || (a.match_number || 0) - (b.match_number || 0) || String(a.id).localeCompare(String(b.id));
+  }).map(function(m) {
+    return { match: m, busy: people(m).filter(function(p) { return playing[p]; }).map(function(p) { return { player: p, court: playing[p] }; }) };
+  });
+  var courts = [], used = {}, taken = {};
+  for (var n = 1; n <= count; n++) courts.push({ number: n, match: on[n] || null, next: null });
+  [true, false].forEach(function(planned) {
+    courts.forEach(function(court) {
+      if (court.match || court.next) return;
+      var fit = queue.find(function(q) {
+        return !q.busy.length && !taken[q.match.id] && (!planned || Number(q.match.court_number) === court.number) && !people(q.match).some(function(p) { return used[p]; });
+      });
+      if (!fit) return;
+      court.next = fit.match;
+      taken[fit.match.id] = true;
+      people(fit.match).forEach(function(p) { used[p] = true; });
+    });
+  });
+  return { courts: courts, queue: queue };
+}
+
 // ---- Who referees what ----
 // A duty is one group, or the whole knockout of an event. Its key survives drawing the groups again.
 function refereeDuties(evs, allGroups, allMatches) {

@@ -709,6 +709,42 @@ var _fsdb = firebase.firestore();
   .ref-sheet > div { min-width: 0; overflow-wrap: anywhere; }
   .ref-sheet + .ref-sheet { border-top: 1px solid #e8c79a; }
   .ref-qr { display: block; width: 100%; max-width: 420px; margin: 0 auto 14px; }
+  #draw-show { width: 100vw; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: clamp(16px, 2.4vw, 40px); border: 0; background: var(--court); color: #fff; }
+  #draw-show[open] { display: flex; flex-direction: column; gap: clamp(12px, 1.6vw, 24px); }
+  #draw-show header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  #draw-show h2 { margin: 0; font-size: clamp(24px, 3vw, 48px); line-height: 1.2; color: #fff; }
+  #draw-show header p { margin: 4px 0 0; font-size: clamp(14px, 1.3vw, 20px); }
+  .show-now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; padding: clamp(12px, 1.6vw, 24px) clamp(16px, 2vw, 32px); border-radius: 18px; background: var(--accent); color: #08182a; }
+  .show-now strong { font-size: clamp(26px, 4vw, 64px); line-height: 1.2; overflow-wrap: anywhere; }
+  .show-now span { font-size: clamp(18px, 2vw, 32px); font-weight: 700; }
+  .show-boxes { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+  .show-boxes section { padding: 14px 18px; border-radius: 16px; background: #0c2f5c; }
+  .show-boxes h3 { margin: 0 0 6px; font-size: clamp(18px, 1.6vw, 26px); color: #fff; }
+  .show-boxes ol { margin: 0; padding-left: 1.5em; }
+  .show-boxes li { min-height: 1.9em; padding: 3px 8px; border-radius: 8px; font-size: clamp(16px, 1.35vw, 24px); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+  .show-boxes li.new { background: var(--accent); color: #08182a; animation: show-in 0.35s ease-out; }
+  .show-boxes li::marker { color: #fff; }
+  @keyframes show-in { from { transform: translateX(-16px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .show-boxes li.new { animation: none; } }
+  #draw-show footer { display: flex; flex-wrap: wrap; gap: 10px; }
+  #draw-show .btn { min-height: 48px; }
+  #draw-show :focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  .courts { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+  .court { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px 16px; border-radius: 18px; background: #e8eef4; }
+  .court.live { background: var(--court); color: #fff; }
+  .court-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+  .court-head h3 { margin: 0; font-size: 20px; }
+  .court-head span { font-size: 14px; font-weight: 600; }
+  .court.live .tour-meta, .court.live .ref-by { color: #fff; }
+  .court p, .court .ref-by { margin: 0; }
+  .court .tour-actions { margin-top: auto; padding-top: 4px; justify-content: flex-start; }
+  .court .btn, .court-wait .tour-chip { min-height: 44px; }
+  .court-teams strong { display: block; font-size: 16px; line-height: 1.35; }
+  .court-wait { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--border); }
+  .court-wait .tour-actions { justify-content: flex-start; align-items: center; }
+  .court-wait .tour-chip { min-width: 44px; }
+  @media (min-width: 1024px) { .court-wait { grid-template-columns: 1fr auto; align-items: center; } }
+  .ref-codes { justify-content: flex-start; margin-bottom: 14px; }
   .ref-link { margin: 10px 0; overflow-wrap: anywhere; font-weight: 600; user-select: all; }
   .ref-game { margin: 4px 0 14px 18px; }
   .ref-signature { display: block; width: 100%; max-width: 320px; margin-top: 6px; border: 1px solid var(--border); background: #fff; }
@@ -1780,6 +1816,9 @@ var _fsdb = firebase.firestore();
 <script src="/js/admin-matches.js" onerror="alert('Không tải được phần lịch và điểm. Hãy tải lại trang.')"></script>
 <script src="/js/referee-core.js" onerror="alert('Không tải được phần trọng tài. Hãy tải lại trang.')"></script>
 <script src="/js/admin-qr.js" onerror="alert('Không tải được phần mã QR. Hãy tải lại trang.')"></script>
+<script src="/js/admin-courts.js" onerror="alert('Không tải được phần điều phối sân. Hãy tải lại trang.')"></script>
+<script src="/js/admin-show.js" onerror="alert('Không tải được phần trình chiếu bốc thăm. Hãy tải lại trang.')"></script>
+<script src="/js/admin-public.js" onerror="alert('Không tải được phần sơ đồ công khai. Hãy tải lại trang.')"></script>
 <script src="/js/admin-incident.js" onerror="alert('Không tải được phần rút lui và sự cố. Hãy tải lại trang.')"></script>
 <script src="/js/admin-referee.js" onerror="alert('Không tải được phần trọng tài. Hãy tải lại trang.')"></script>
 <script>
@@ -1847,6 +1886,7 @@ async function loadAll() {
     matches       = snaps[5].docs.map(function(d) { return Object.assign({id:d.id}, d.data()); });
     renderAll2();
     RefereeUI.start();
+    PublicUI.start();
     loadVideoData().then(function() { updateVideoStats(); initSyncStatus(); });
   } catch(e) {
     console.error('loadAll error:', e);

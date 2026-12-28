@@ -1,12 +1,12 @@
 // The referee's scoreboard (trong-tai.html#<code>). It reads one board document and creates score sheets; it can change nothing else.
 // Every tap is kept on the phone, so a closed page or a lost connection never loses a match.
 
-/* global window, document, navigator, localStorage, location, fetch, AbortController, setTimeout, clearTimeout, setInterval, crypto, confirm,
+/* global refNameKey, window, document, navigator, localStorage, location, fetch, AbortController, setTimeout, clearTimeout, setInterval, crypto, confirm,
    REF_TARGETS, refGameWinner, refNextStep, refSheetResult, refSwitchDue, refGamesText, refToFirestore, refFromFirestore */
 
 (function() {
   var API = 'https://firestore.googleapis.com/v1/projects/amz-pickleball/databases/(default)/documents';
-  var STORE = 'amz-referee', code = location.hash.slice(1);
+  var STORE = 'amz-referee', link = location.hash.slice(1).split('/'), code = link[0], own = link[1] || '';
   var MAX_TIMEOUTS = 3, MAX_TW = 2;
   var app = document.getElementById('app');
   var board = null, notice = '', court = '', query = '', sending = false, screen = '', scored = '';
@@ -79,6 +79,12 @@
     } finally { clearTimeout(timer); }
   }
 
+  // A personal code names its referee: this phone is that person, whoever used it before.
+  function claimOwn() {
+    var name = own && named().find(function(n) { return refNameKey(n) === own; });
+    if (name && saved.name !== name) { saved.name = name; save(); }
+  }
+
   async function loadBoard() {
     if (!/^[a-z2-7]{26}$/.test(code)) { notice = 'Đường dẫn chưa đúng. Hãy quét lại mã QR của ban tổ chức.'; return; }
     var res = await request('/referee_boards/' + code);
@@ -94,6 +100,7 @@
       if (!board && kept && kept.code === code) board = kept.board;
       notice = 'Đang mất mạng. ' + (board ? 'Vẫn chấm điểm được, phiếu sẽ tự gửi khi có mạng.' : 'Hãy kiểm tra mạng rồi thử lại.');
     }
+    claimOwn();
   }
 
   async function sendSheets() {
@@ -154,9 +161,13 @@
 
   // Referees the organiser has named choose themselves from the list and get only the matches given to them.
   function named() { return (board && board.referees) || []; }
-  function isKnown() { return !!saved.name && (!named().length || named().indexOf(saved.name) >= 0); }
+  function isKnown() { return !!saved.name && (!own || !board || refNameKey(saved.name) === own) && (!named().length || named().indexOf(saved.name) >= 0); }
 
   function nameHTML() {
+    if (own && board) {
+      return '<div class="blue">' + h1('Chưa vào được bảng điểm') + '<p>' + esc(board.name) + '</p></div>' + noticeHTML() +
+        '<p class="note">Tên trong mã này không còn trong danh sách trọng tài. Hãy xin ban tổ chức mã mới.</p>' + button('reload', 'wide', 'Tải lại danh sách');
+    }
     if (named().length) {
       return '<div class="blue">' + h1('Bạn là trọng tài nào?') + '<p>' + esc(board.name) + '</p></div>' + noticeHTML() + '<div class="pair">' + named().map(function(n, i) {
         return button('claim', 'wide', esc(n), ' data-index="' + i + '"');
@@ -184,7 +195,7 @@
   }
 
   function pickHTML() {
-    var html = '<div class="head"><div>' + h1('Chào ' + saved.name) + '<p class="meta">' + (board ? esc(board.name) : '') + '</p></div>' + button('rename', 'small', 'Đổi tên') + '</div>' + noticeHTML();
+    var html = '<div class="head"><div>' + h1('Chào ' + saved.name) + '<p class="meta">' + (board ? esc(board.name) : '') + '</p></div>' + (own ? '' : button('rename', 'small', 'Đổi tên')) + '</div>' + noticeHTML();
     if (board && onlyMine()) html += mineHTML();
     else if (board) {
       var open = openList(), count = {};

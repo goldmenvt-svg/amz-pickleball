@@ -100,5 +100,13 @@ check('trận cũ, trận 1 game và điểm từng game không khớp thì tín
   assert.strictEqual(standing({ score_a: 1, score_b: 2, winner_id: 'tb', games: [g(11, 9), g(2, 11), g(11, 9)] })[0].ptsFor, 2);
 });
 
+check('mã riêng: mỗi tên một khóa cố định, không phụ thuộc thứ tự danh sách hay cách gõ dấu', () => {
+  const key = r.refNameKey('Nguyễn Văn An');
+  assert.match(key, /^[a-z0-9]{6,8}$/);
+  assert.strictEqual(r.refNameKey('Nguyễn Văn An'.normalize('NFD')), key);
+  const many = new Set(Array.from({ length: 500 }, (_, i) => r.refNameKey('Trọng tài ' + i)));
+  assert.strictEqual(many.size, 500);
+});
+
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
