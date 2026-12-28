@@ -1101,6 +1101,85 @@ function previewGroupKnockout(groupCount, settings) {
   return buildKnockoutMatches(slots.map(knockoutSourceLabel), { thirdPlace: settings.thirdPlace });
 }
 
+// ---- Who referees what ----
+// A duty is one group, or the whole knockout of an event. Its key survives drawing the groups again.
+function refereeDuties(evs, allGroups, allMatches) {
+  var duties = [];
+  (evs || []).forEach(function(ev) {
+    var list = allMatches.filter(function(m) { return m.event_id === ev.id; });
+    var evGroups = allGroups.filter(function(g) { return g.event_id === ev.id; }).sort(function(a, b) { return a.group_order - b.group_order; });
+    evGroups.forEach(function(g) {
+      duties.push({ key: ev.id + ':' + g.group_order, event: ev.name, name: g.name, optional: false, matches: list.filter(function(m) { return m.group_id === g.id; }) });
+    });
+    var knockout = list.filter(function(m) { return m.round_type !== 'group'; });
+    if (knockout.length || (evGroups.length && getEventSettings(ev).format !== 'round_robin')) {
+      duties.push({ key: ev.id + ':ko', event: ev.name, name: 'Vòng loại trực tiếp', optional: evGroups.length > 0, matches: knockout });
+    }
+  });
+  return duties;
+}
+
+function uncoveredDuties(duties, given) {
+  return duties.filter(function(d) { return !d.optional && !(given[d.key] || []).length; });
+}
+
+// match id -> referee. Referees who share a duty take turns in playing order, so matches played side by side go to different people.
+function assignMatches(duties, given) {
+  var by = {};
+  duties.forEach(function(d) {
+    var names = given[d.key] || [];
+    if (!names.length) return;
+    d.matches.slice().sort(function(a, b) {
+      return String(a.scheduled_time || '9').localeCompare(String(b.scheduled_time || '9')) || (a.match_number || 0) - (b.match_number || 0) || String(a.id).localeCompare(String(b.id));
+    }).forEach(function(m, i) { by[m.id] = names[i % names.length]; });
+  });
+  return by;
+}
+
+function refereeClashes(duties, by) {
+  var seen = {};
+  duties.forEach(function(d) {
+    d.matches.forEach(function(m) {
+      if (!by[m.id] || !m.scheduled_time || m.status === 'completed') return;
+      var key = m.scheduled_time + ' ' + by[m.id];
+      (seen[key] = seen[key] || { name: by[m.id], time: m.scheduled_time, count: 0 }).count++;
+    });
+  });
+  return Object.keys(seen).sort().map(function(k) { return seen[k]; }).filter(function(c) { return c.count > 1; });
+}
+
+// Biggest duties first, each to the person with the least to do; people left over join the duty with most matches per head.
+function shareDuties(duties, names) {
+  var given = {}, load = names.map(function() { return 0; });
+  if (!names.length) return given;
+  var open = duties.filter(function(d) { return !d.optional || d.matches.length; }).sort(function(a, b) { return b.matches.length - a.matches.length; });
+  var used = {};
+  open.forEach(function(d) {
+    var next = load.indexOf(Math.min.apply(null, load));
+    given[d.key] = [names[next]];
+    used[next] = true;
+    load[next] += d.matches.length || 1;
+  });
+  if (!open.length) return given;
+  names.forEach(function(name, i) {
+    if (used[i]) return;
+    var busiest = open.slice().sort(function(a, b) { return b.matches.length / given[b.key].length - a.matches.length / given[a.key].length; })[0];
+    given[busiest.key].push(name);
+  });
+  return given;
+}
+
+function parseRefereeNames(text) {
+  var seen = {};
+  return String(text || '').split('\n').map(function(line) {
+    return line.replace(/^\s*(\d+\s*[.)]|[-•*])\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  }).filter(function(name) {
+    var key = name.toLowerCase();
+    if (!name || seen[key]) return false;
+    return (seen[key] = true);
+  });
+}
+
 function foldVietnamese(text) {
   var value = String(text == null ? '' : text).toLowerCase();
   var accents = [

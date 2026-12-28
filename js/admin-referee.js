@@ -3,11 +3,13 @@
 
 /* global window, document, location, navigator, setTimeout, setInterval, crypto, confirm, _fsdb, firebase, tournaments, events, registrations, groups, matches, players,
    esc, toast, showToastError, openModal, closeModal, getTeamName, getPlayerNameById, isDoublesEvent, splitPairName, roundLabelVi, formatDateDMY, matchState, matchGames,
-   TourUI, renderScores, renderEloTable, refreshTournamentPage, applyScoreResult, commitScoreAndEloTransaction, SCORE_TRANSACTION_MESSAGES, qrMatrix, refSheetResult, refGamesText, refSafeSignature */
+   TourUI, renderScores, renderEloTable, refreshTournamentPage, applyScoreResult, commitScoreAndEloTransaction, SCORE_TRANSACTION_MESSAGES, qrMatrix, refSheetResult, refGamesText, refSafeSignature,
+   refereeDuties, uncoveredDuties, assignMatches, refereeClashes, shareDuties, parseRefereeNames */
 
 var RefereeUI = {
   boards: [],       // {id: code, tournament_id, name, date, matches}, as last written by this browser or read from the server
   sheets: [],       // waiting ('new') and to be checked ('review')
+  rosters: {},      // tournament id -> {names, duties: {duty key: [names]}}, kept in settings/referees_<tournament id>
   mine: {},         // ids of sheets this browser has already dealt with
   error: '',
   offline: false,
@@ -19,6 +21,7 @@ var RefereeUI = {
   start: async function() {
     try {
       var snap = await _fsdb.collection('referee_boards').get();
+      readRosters(await _fsdb.collection('settings').get());
       this.boards = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); });
       this.error = '';
     } catch (e) {
@@ -33,6 +36,7 @@ var RefereeUI = {
 
   listen: function() {
     var self = this;
+    _fsdb.collection('settings').onSnapshot(function(snap) { readRosters(snap); self.draw(); drawDuties(); }, function() {});
     this.stop = _fsdb.collection('score_sheets').where('status', 'in', ['new', 'review']).limit(200).onSnapshot(function(snap) {
       var before = self.sheets;
       self.sheets = snap.docs.map(function(d) { return Object.assign({ id: d.id }, d.data()); });
@@ -91,11 +95,13 @@ var RefereeUI = {
 
   html: function(tId) {
     if (this.error) return '<p class="hint-box tour-warn">' + esc(this.error) + '</p>';
-    var board = this.board(tId), self = this;
+    var board = this.board(tId), self = this, plan = refereePlan(tId);
+    var gap = !plan.names.length ? (board ? '' : 'Chưa nhập tên trọng tài.') : plan.missing.length ? 'Còn ' + plan.missing.length + ' bảng chưa có trọng tài.' : '';
     var review = this.sheets.filter(function(s) { return s.status === 'review' && sheetTournament(s) === tId; });
     return '<div class="ref-bar"><span><strong' + (board && !self.offline ? ' class="ref-live"' : '') + '>Trọng tài chấm bằng điện thoại</strong><span class="tour-meta"> ' +
-      (board ? (self.offline ? 'Đang mất mạng, sẽ tự thử lại.' : 'Đang nhận điểm. Hãy để mở trang quản trị này trong lúc thi đấu.') : 'Chưa bật') + '</span></span>' +
-      (board ? '<button type="button" class="btn btn-outline" data-action="ref-open">Mã QR</button>' : '<button type="button" class="btn btn-outline" data-action="ref-create">Tạo mã QR</button>') + '</div>' +
+      (board ? (self.offline ? 'Đang mất mạng, sẽ tự thử lại.' : 'Đang nhận điểm. Hãy để mở trang quản trị này trong lúc thi đấu.') : gap ? '' : plan.duties.length ? 'Đã giao xong, tạo được mã QR.' : 'Hãy chốt sơ đồ trước.') + (gap ? ' ' + gap + (board ? '' : ' Giao xong mới tạo được mã QR.') : '') + '</span></span><span class="tour-actions">' +
+      '<button type="button" class="btn ' + (gap ? 'btn-primary' : 'btn-outline') + '" data-action="ref-assign">Giao trọng tài</button>' +
+      (board ? '<button type="button" class="btn btn-outline" data-action="ref-open">Mã QR</button>' : '<button type="button" class="btn btn-outline" data-action="ref-create"' + (plan.ready ? '' : ' disabled') + '>Tạo mã QR</button>') + '</span></div>' +
       (review.length ? '<section class="hint-box tour-warn ref-review" aria-label="Phiếu cần xem lại"><strong>Phiếu cần xem lại (' + review.length + ')</strong>' + review.map(reviewHTML).join('') + '</section>' : '');
   }
 };
@@ -117,6 +123,68 @@ function reviewHTML(sheet) {
     '<button type="button" class="btn btn-outline" data-action="ref-dismiss" data-id="' + esc(sheet.id) + '">Bỏ qua</button></div></div>';
 }
 
+// ---- Who referees what ----
+function rosterDoc(tId) { return _fsdb.collection('settings').doc('referees_' + tId); }
+
+function readRosters(snap) {
+  RefereeUI.rosters = {};
+  snap.docs.forEach(function(d) { if (d.id.indexOf('referees_') === 0) RefereeUI.rosters[d.id.slice(9)] = d.data(); });
+}
+
+function refereePlan(tId) {
+  var roster = RefereeUI.rosters[tId] || {}, given = roster.duties || {};
+  var duties = refereeDuties(events.filter(function(e) { return e.tournament_id === tId; }), groups, matches);
+  var missing = uncoveredDuties(duties, given);
+  return { names: roster.names || [], given: given, duties: duties, missing: missing, by: assignMatches(duties, given), ready: duties.length > 0 && !missing.length && (roster.names || []).length > 0 };
+}
+
+async function saveRoster(tId, names, given) {
+  var before = RefereeUI.rosters[tId], duties = {};
+  Object.keys(given).forEach(function(k) { duties[k] = given[k].filter(function(n) { return names.indexOf(n) >= 0; }); });
+  RefereeUI.rosters[tId] = { names: names, duties: duties };
+  RefereeUI.draw();
+  drawDuties();
+  try {
+    await rosterDoc(tId).set(RefereeUI.rosters[tId]);
+  } catch (e) {
+    RefereeUI.rosters[tId] = before;
+    showToastError('Chưa lưu được phân công, hãy kiểm tra mạng rồi làm lại.');
+    RefereeUI.draw();
+    drawDuties();
+    return;
+  }
+  RefereeUI.sync();
+}
+
+function dutiesHTML(tId) {
+  var plan = refereePlan(tId), html = '', event = null, load = {};
+  if (!plan.names.length) return '<p class="tour-meta">Nhập tên trọng tài và bấm "Lưu danh sách" để bắt đầu giao bảng.</p>';
+  if (!plan.duties.length) return '<p class="hint-box">Giải chưa có bảng nào. Hãy chốt sơ đồ rồi quay lại đây.</p>';
+  Object.keys(plan.by).forEach(function(id) { load[plan.by[id]] = (load[plan.by[id]] || 0) + 1; });
+  html += '<div class="ref-share"><button type="button" class="btn btn-outline" data-action="ref-share">Chia đều giúp tôi</button><span class="tour-meta">Chạm vào tên để giao. Một bảng có thể giao cho nhiều người.</span></div>';
+  plan.duties.forEach(function(d) {
+    if (d.event !== event) { event = d.event; html += '<h4>' + esc(event) + '</h4>'; }
+    var given = plan.given[d.key] || [];
+    html += '<div class="ref-duty" role="group" aria-label="' + esc(d.event + ', ' + d.name) + '"><p><strong>' + esc(d.name) + '</strong> <span class="tour-meta">' + (d.matches.length ? d.matches.length + ' trận' : 'chưa có trận') +
+      (given.length > 1 ? ', chia xen kẽ' : given.length ? '' : d.optional ? ', giao sau cũng được' : ', chưa có trọng tài') + '</span></p><div class="tour-actions">' + plan.names.map(function(n) {
+        return '<button type="button" class="tour-chip" data-action="ref-duty" data-key="' + esc(d.key) + '" data-name="' + esc(n) + '" aria-pressed="' + (given.indexOf(n) >= 0) + '">' + esc(n) + '</button>';
+      }).join('') + '</div></div>';
+  });
+  html += '<h4>Tổng số trận mỗi người</h4><ul class="ref-load">' + plan.names.map(function(n) { return '<li>' + esc(n) + ': ' + (load[n] || 0) + ' trận</li>'; }).join('') + '</ul>';
+  var clashes = refereeClashes(plan.duties, plan.by);
+  if (clashes.length) html += '<div class="hint-box tour-warn"><strong>Trùng giờ</strong>' + clashes.map(function(c) { return '<p>' + esc(c.name) + ' có ' + c.count + ' trận lúc ' + esc(c.time.substring(11, 16)) + ' ngày ' + esc(formatDateDMY(c.time.substring(0, 10))) + '.</p>'; }).join('') + '</div>';
+  return html;
+}
+
+function drawDuties() {
+  var box = document.getElementById('ref-duties');
+  if (!box) return;
+  var active = document.activeElement, key = box.contains(active) && active.dataset.key ? [active.dataset.key, active.dataset.name] : null;
+  box.innerHTML = dutiesHTML(TourUI.state.tournamentId);
+  var again = key && Array.from(box.querySelectorAll('[data-key]')).find(function(b) { return b.dataset.key === key[0] && b.dataset.name === key[1]; });
+  if (again) again.focus({ preventScroll: true });
+}
+
 // ---- Matches the phones may read ----
 function teamPlayerNames(regId, eventId) {
   var reg = registrations.find(function(r) { return r.id === regId; });
@@ -127,7 +195,7 @@ function teamPlayerNames(regId, eventId) {
 }
 
 function boardContent(tournament) {
-  var list = {};
+  var list = {}, plan = refereePlan(tournament.id);
   events.filter(function(e) { return e.tournament_id === tournament.id; }).forEach(function(e) {
     matches.filter(function(m) { return m.event_id === e.id && m.team_a_id && m.team_b_id; }).forEach(function(m) {
       var group = groups.find(function(g) { return g.id === m.group_id; });
@@ -135,9 +203,10 @@ function boardContent(tournament) {
         event: e.name, place: group ? group.name : roundLabelVi(m.round_type), court: m.court_number || null, time: m.scheduled_time || null, number: m.match_number || null,
         team_a_id: m.team_a_id, team_b_id: m.team_b_id, names_a: teamPlayerNames(m.team_a_id, e.id), names_b: teamPlayerNames(m.team_b_id, e.id), done: matchState(m) === 'done'
       };
+      if (plan.names.length) list[m.id].referee = plan.by[m.id] || null;
     });
   });
-  return { tournament_id: tournament.id, name: tournament.name, date: tournament.start_date ? formatDateDMY(tournament.start_date) : '', matches: list };
+  return { referees: plan.names, tournament_id: tournament.id, name: tournament.name, date: tournament.start_date ? formatDateDMY(tournament.start_date) : '', matches: list };
 }
 
 // The server gives the fields back in its own order.
@@ -150,11 +219,13 @@ async function syncBoards() {
     try {
       if (!tournament) {
         await ref.delete();
+        await rosterDoc(board.tournament_id).delete();
         RefereeUI.boards.splice(i--, 1);
         continue;
       }
       var now = boardContent(tournament), old = board.matches || {}, change = {};
       ['name', 'date'].forEach(function(k) { if (now[k] !== board[k]) change[k] = now[k]; });
+      if (JSON.stringify(now.referees) !== JSON.stringify(board.referees || [])) change.referees = now.referees;
       Object.keys(now.matches).forEach(function(id) { if (sortedText(now.matches[id]) !== sortedText(old[id])) change['matches.' + id] = now.matches[id]; });
       Object.keys(old).forEach(function(id) { if (!now.matches[id]) change['matches.' + id] = firebase.firestore.FieldValue.delete(); });
       if (!Object.keys(change).length) continue;
@@ -248,7 +319,7 @@ function refereeLink(code) { return location.origin + '/trong-tai.html#' + code;
 
 function showCode(board) {
   showRefereeModal('Mã QR trọng tài', qrSVG(refereeLink(board.id)) +
-    '<p>Trọng tài mở máy ảnh điện thoại, quét mã này, rồi chọn trận để chấm. Bấm lưu xong, điểm tự vào bảng đấu khi trang quản trị đang mở.</p>' +
+    '<p>Trọng tài mở máy ảnh điện thoại, quét mã này, chạm vào tên mình, rồi chọn trận để chấm. Bấm lưu xong, điểm tự vào bảng đấu khi trang quản trị đang mở.</p>' +
     '<p class="ref-link">' + esc(refereeLink(board.id)) + '</p><div class="tour-actions"><button type="button" class="btn btn-primary" data-action="ref-copy">Sao chép đường dẫn</button>' +
     '<button type="button" class="btn btn-outline" data-action="ref-rotate">Đổi mã</button><button type="button" class="btn btn-outline tour-danger" data-action="ref-off">Tắt</button></div>' +
     '<p class="tour-meta">Ai có mã này đều gửi được điểm. Chỉ đưa cho trọng tài; nếu lộ ra ngoài thì bấm "Đổi mã".</p>');
@@ -282,7 +353,30 @@ function sheetHTML(sheet, match) {
 }
 
 Object.assign(TourUI.actions, {
-  'ref-create': function() { return createCode(TourUI.state.tournamentId); },
+  'ref-create': function() { return refereePlan(TourUI.state.tournamentId).ready && createCode(TourUI.state.tournamentId); },
+  'ref-assign': function() {
+    var tId = TourUI.state.tournamentId;
+    showRefereeModal('Giao bảng cho trọng tài', '<div class="form-group"><label class="form-label" for="ref-names">Tên trọng tài, mỗi dòng một người</label><textarea class="form-input" id="ref-names" rows="5">' + esc(refereePlan(tId).names.join('\n')) +
+      '</textarea></div><button type="button" class="btn btn-outline" data-action="ref-names">Lưu danh sách</button><div id="ref-duties">' + dutiesHTML(tId) + '</div>');
+  },
+  'ref-names': function() {
+    var tId = TourUI.state.tournamentId, box = document.getElementById('ref-names'), names = parseRefereeNames(box.value);
+    if (names.length > 60) { showToastError('Tối đa 60 trọng tài mỗi giải.'); return; }
+    var plan = refereePlan(tId), gone = plan.names.filter(function(n) { return names.indexOf(n) < 0 && Object.keys(plan.given).some(function(k) { return plan.given[k].indexOf(n) >= 0; }); });
+    if (gone.length && !confirm('Bỏ ' + gone.join(', ') + ' khỏi danh sách?\n\nCác bảng đã giao cho người này sẽ cần giao lại.')) return;
+    box.value = names.join('\n');
+    return saveRoster(tId, names, plan.given);
+  },
+  'ref-duty': function(d) {
+    var tId = TourUI.state.tournamentId, plan = refereePlan(tId), given = Object.assign({}, plan.given), list = given[d.key] || [];
+    given[d.key] = list.indexOf(d.name) >= 0 ? list.filter(function(n) { return n !== d.name; }) : list.concat(d.name);
+    return saveRoster(tId, plan.names, given);
+  },
+  'ref-share': function() {
+    var tId = TourUI.state.tournamentId, plan = refereePlan(tId);
+    if (Object.keys(plan.given).some(function(k) { return plan.given[k].length; }) && !confirm('Chia lại từ đầu?\n\nPhân công hiện tại sẽ được thay bằng bản app chia.')) return;
+    return saveRoster(tId, plan.names, shareDuties(plan.duties, plan.names));
+  },
   'ref-open': function() { showCode(RefereeUI.board(TourUI.state.tournamentId)); },
   'ref-copy': function() {
     navigator.clipboard.writeText(refereeLink(RefereeUI.board(TourUI.state.tournamentId).id)).then(function() { toast('Đã sao chép đường dẫn'); }, function() { showToastError('Không sao chép được. Hãy bôi đen đường dẫn để chép.'); });

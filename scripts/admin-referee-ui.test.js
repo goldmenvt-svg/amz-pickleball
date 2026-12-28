@@ -34,11 +34,61 @@ check('tạo mã: đường dẫn khó đoán, danh sách trận không lộ s�
   const doc = await page.evaluate(() => window.__store.referee_boards[0]);
   assert.match(doc.id, /^[a-z2-7]{26}$/);
   assert.deepStrictEqual(Object.keys(doc.matches).sort(), ['m0', 'm1', 'm2', 'm3', 'm4', 'm5']);
-  assert.deepStrictEqual(doc.matches.m2, { event: 'Đôi nam nữ 3.5', place: 'Bảng A', court: null, time: null, number: null, team_a_id: 'r0', team_b_id: 'r3', names_a: ['Nguyễn Văn An', 'Trần Thị Bình'], names_b: doc.matches.m2.names_b, done: false });
+  assert.deepStrictEqual(doc.matches.m2, { event: 'Đôi nam nữ 3.5', place: 'Bảng A', court: null, time: null, number: null, team_a_id: 'r0', team_b_id: 'r3', names_a: ['Nguyễn Văn An', 'Trần Thị Bình'], names_b: doc.matches.m2.names_b, done: false, referee: 'Trọng tài A' });
   assert.strictEqual(doc.matches.m0.done, true);
   assert.ok(!/phone|email|elo/.test(JSON.stringify(doc)));
   assert.ok((await page.innerText('#modal-referee')).includes('/trong-tai.html#' + doc.id));
-}, { data: Object.assign(sampleData(), { referee_boards: [], score_sheets: [] }) });
+}, { data: Object.assign(sampleData(), { referee_boards: [], score_sheets: [], settings: [{ id: 'referees_t1', names: ['Trọng tài A'], duties: { 'e1:1': ['Trọng tài A'] } }] }) });
+const noCode = () => Object.assign(sampleData(), { referee_boards: [], score_sheets: [], settings: [] });
+const roster = (page) => page.evaluate(() => window.__store.settings.find((s) => s.id === 'referees_t1'));
+check('chưa giao đủ bảng thì chưa tạo được mã; giao xong mới mở', async (page) => {
+  await openTour(page);
+  assert.ok(await page.isDisabled(act('ref-create')));
+  assert.match(await page.innerText('#tour-referee'), /Chưa nhập tên trọng tài/);
+  await page.click(act('ref-assign'));
+  await page.fill('#ref-names', 'Trọng tài A\nTrọng tài B');
+  await page.click(act('ref-names'));
+  await page.waitForSelector(act('ref-duty'));
+  assert.match(await page.innerText('#tour-referee'), /Còn 1 bảng chưa có trọng tài/);
+  await page.click(act('ref-duty', '[data-key="e1:1"][data-name="Trọng tài A"]'));
+  await page.waitForFunction(() => window.__store.settings[0].duties['e1:1'].length === 1);
+  await page.click(act('ref-duty', '[data-key="e1:1"][data-name="Trọng tài B"]'));
+  await page.waitForFunction(() => window.__store.settings[0].duties['e1:1'].length === 2);
+  assert.match(await page.innerText('#ref-duties'), /Trọng tài A: 3 trận/);
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/duty.png' });
+  assert.ok(await page.$$eval('#modal-referee button', (els) => els.filter((e) => e.offsetParent && !e.classList.contains('modal-close')).every((e) => e.offsetHeight >= 44)));
+  await page.click('#modal-referee .modal-close');
+  await page.click(act('ref-create'));
+  await page.waitForSelector('#modal-referee.open svg');
+  const doc = await page.evaluate(() => window.__store.referee_boards[0]);
+  assert.deepStrictEqual(doc.referees, ['Trọng tài A', 'Trọng tài B']);
+  assert.deepStrictEqual(Object.values(doc.matches).map((m) => m.referee).sort(), ['Trọng tài A', 'Trọng tài A', 'Trọng tài A', 'Trọng tài B', 'Trọng tài B', 'Trọng tài B']);
+}, { data: noCode(), width: 375, height: 812 });
+check('đổi người giữa giải: danh sách trên điện thoại đổi theo, mã giữ nguyên', async (page) => {
+  await openTour(page);
+  await page.click(act('ref-assign'));
+  await page.click(act('ref-duty', '[data-key="e1:1"][data-name="B"]'));
+  await page.click(act('ref-duty', '[data-key="e1:1"][data-name="A"]'));
+  await page.waitForFunction(() => Object.values(window.__store.referee_boards[0].matches).length === 6 && Object.values(window.__store.referee_boards[0].matches).every((m) => m.referee === 'B'));
+  assert.strictEqual(await page.evaluate(() => window.__store.referee_boards[0].id), CODE);
+}, { data: setup((d) => { d.settings = [{ id: 'referees_t1', names: ['A', 'B'], duties: { 'e1:1': ['A'] } }]; }) });
+check('bỏ tên khỏi danh sách thì bỏ luôn việc đã giao; tên lạ không chạy thành mã', async (page) => {
+  await openTour(page);
+  await page.click(act('ref-assign'));
+  await page.fill('#ref-names', '<img src=x onerror=window.__hacked=1>');
+  await page.click(act('ref-names'));
+  await page.waitForFunction(() => window.__store.settings[0].names.length === 1);
+  assert.deepStrictEqual((await roster(page)).duties, { 'e1:1': [] });
+  assert.ok(await page.isVisible(act('ref-duty')));
+  assert.strictEqual(await page.evaluate(() => window.__hacked), undefined);
+}, { data: setup((d) => { d.settings = [{ id: 'referees_t1', names: ['A'], duties: { 'e1:1': ['A'] } }]; }) });
+check('chia đều giúp tôi: bảng nào cũng có người', async (page) => {
+  await openTour(page);
+  await page.click(act('ref-assign'));
+  await page.click(act('ref-share'));
+  await page.waitForFunction(() => (window.__store.settings[0].duties['e1:1'] || []).length === 2);
+  assert.ok(!await page.isDisabled(act('ref-create')));
+}, { data: Object.assign(noCode(), { settings: [{ id: 'referees_t1', names: ['A', 'B'], duties: {} }] }) });
 check('đổi mã: mã cũ hết dùng; tắt: không còn mã', async (page) => {
   await openTour(page);
   await page.click(act('ref-open'));
