@@ -1235,14 +1235,14 @@ const slotTexts = (page) => page.$$eval('.slot', (els) => els.map((e) => e.query
   const withMatches = (changes, extra = {}) => ({ data: Object.assign({ matches: sampleData().matches.map((m) => Object.assign(m, changes[m.id])) }, extra) });
   const last = (ids) => ({ id: 'f', event_id: 'e1', round_type: 'final', team_a_id: ids[0], team_b_id: ids[1], status: 'completed', score_a: 7, score_b: 11, winner_id: ids[1] });
 
-  check('trang giải có đúng bốn tab, đi vòng bằng bàn phím', {}, async (page) => {
+  check('trang giải có đúng năm tab, đi vòng bằng bàn phím', {}, async (page) => {
     await openTour(page, 'teams');
-    assert.deepStrictEqual(await page.$$eval('#page-tournament [role="tab"]', (els) => els.map((e) => e.textContent)), ['Đội', 'Sơ đồ', 'Lịch & điểm', 'Xếp hạng']);
+    assert.deepStrictEqual(await page.$$eval('#page-tournament [role="tab"]', (els) => els.map((e) => e.textContent)), ['Đội', 'Sơ đồ', 'Lịch & điểm', 'Sân', 'Xếp hạng']);
     assert.strictEqual(await page.locator(act('go')).count(), 0);
     await page.focus('#tab-teams');
     const seen = [];
     for (const key of ['ArrowLeft', 'ArrowRight', 'End', 'ArrowLeft', 'Home']) { await page.keyboard.press(key); seen.push(await focused(page)); }
-    assert.deepStrictEqual(seen, ['tab-standings', 'tab-teams', 'tab-standings', 'tab-matches', 'tab-teams']);
+    assert.deepStrictEqual(seen, ['tab-standings', 'tab-teams', 'tab-standings', 'tab-courts', 'tab-teams']);
   });
   check('mở giải ở tab của việc còn lại', { data: { matches: done.matches } }, async (page) => {
     await openTour(page, null);

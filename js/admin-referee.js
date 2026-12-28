@@ -1,7 +1,7 @@
 // Referee scoring by QR code: the code itself, the list of matches the phones may read, and the score sheets they send back.
 // A sheet is saved through the same transaction as a typed score, so courts, Elo and the next round behave the same.
 
-/* global window, document, location, navigator, setTimeout, setInterval, crypto, confirm, _fsdb, firebase, tournaments, events, registrations, groups, matches, players,
+/* global refNameKey, restoreFocus, window, document, location, navigator, setTimeout, setInterval, crypto, confirm, _fsdb, firebase, tournaments, events, registrations, groups, matches, players,
    esc, toast, showToastError, openModal, closeModal, getTeamName, getPlayerNameById, isDoublesEvent, splitPairName, roundLabelVi, formatDateDMY, matchState, matchGames,
    TourUI, renderScores, renderEloTable, refreshTournamentPage, applyScoreResult, commitScoreAndEloTransaction, SCORE_TRANSACTION_MESSAGES, qrMatrix, refSheetResult, refGamesText, refSafeSignature,
    refereeDuties, uncoveredDuties, assignMatches, refereeClashes, shareDuties, parseRefereeNames, planWithdrawal, incidentText, commitWalkover, showIncidentChange, reloadAfterRemoteChange */
@@ -360,14 +360,22 @@ function showRefereeModal(title, html) {
   if (!document.getElementById('modal-referee').classList.contains('open')) openModal('modal-referee');
 }
 
-function refereeLink(code) { return location.origin + '/trong-tai.html#' + code; }
+function refereeLink(code, name) { return location.origin + '/trong-tai.html#' + code + (name ? '/' + refNameKey(name) : ''); }
 
-function showCode(board) {
-  showRefereeModal('Mã QR trọng tài', qrSVG(refereeLink(board.id)) +
-    '<p>Trọng tài mở máy ảnh điện thoại, quét mã này, chạm vào tên mình, rồi chọn trận để chấm. Bấm lưu xong, điểm tự vào bảng đấu khi trang quản trị đang mở.</p>' +
-    '<p class="ref-link">' + esc(refereeLink(board.id)) + '</p><div class="tour-actions"><button type="button" class="btn btn-primary" data-action="ref-copy">Sao chép đường dẫn</button>' +
+// One code per referee opens that person's matches at once; the shared code ('') asks for the name first.
+function showCode(board, name) {
+  var plan = refereePlan(board.tournament_id);
+  if (name === undefined || (name && plan.names.indexOf(name) < 0)) name = plan.names[0] || '';
+  RefereeUI.shownLink = refereeLink(board.id, name);
+  var places = plan.duties.filter(function(d) { return (plan.given[d.key] || []).indexOf(name) >= 0; }).map(function(d) { return d.event + ', ' + d.name; });
+  showRefereeModal('Mã QR trọng tài', (plan.names.length ? '<div class="tour-actions ref-codes" role="group" aria-label="Mã của ai">' + plan.names.concat('').map(function(n) {
+    return '<button type="button" class="tour-chip" data-action="ref-code" data-name="' + esc(n) + '" aria-pressed="' + (n === name) + '">' + esc(n || 'Mã chung') + '</button>';
+  }).join('') + '</div>' : '') + qrSVG(RefereeUI.shownLink) +
+    (name ? '<p><strong>Mã riêng của ' + esc(name) + '.</strong> ' + (places.length ? 'Quét là vào thẳng trận được giao: ' + esc(places.join('; ')) + '.' : 'Người này chưa được giao bảng nào.') + ' Có thể sao chép đường dẫn rồi gửi qua Zalo.</p>'
+      : '<p>Trọng tài mở máy ảnh điện thoại, quét mã này, chạm vào tên mình, rồi chọn trận để chấm.</p>') + '<p>Bấm lưu xong, điểm tự vào bảng đấu khi trang quản trị đang mở.</p>' +
+    '<p class="ref-link">' + esc(RefereeUI.shownLink) + '</p><div class="tour-actions"><button type="button" class="btn btn-primary" data-action="ref-copy">Sao chép đường dẫn</button>' +
     '<button type="button" class="btn btn-outline" data-action="ref-rotate">Đổi mã</button><button type="button" class="btn btn-outline tour-danger" data-action="ref-off">Tắt</button></div>' +
-    '<p class="tour-meta">Ai có mã này đều gửi được điểm. Chỉ đưa cho trọng tài; nếu lộ ra ngoài thì bấm "Đổi mã".</p>');
+    '<p class="tour-meta">Ai có mã này đều gửi được điểm. Chỉ đưa cho trọng tài; nếu lộ ra ngoài thì bấm "Đổi mã", khi đó mọi mã riêng cũng đổi theo.</p>');
 }
 
 async function createCode(tId, oldCode) {
@@ -423,8 +431,9 @@ Object.assign(TourUI.actions, {
     return saveRoster(tId, plan.names, shareDuties(plan.duties, plan.names));
   },
   'ref-open': function() { showCode(RefereeUI.board(TourUI.state.tournamentId)); },
+  'ref-code': function(d) { showCode(RefereeUI.board(TourUI.state.tournamentId), d.name); restoreFocus(['#referee-body [data-action="ref-code"][aria-pressed="true"]']); },
   'ref-copy': function() {
-    navigator.clipboard.writeText(refereeLink(RefereeUI.board(TourUI.state.tournamentId).id)).then(function() { toast('Đã sao chép đường dẫn'); }, function() { showToastError('Không sao chép được. Hãy bôi đen đường dẫn để chép.'); });
+    navigator.clipboard.writeText(RefereeUI.shownLink).then(function() { toast('Đã sao chép đường dẫn'); }, function() { showToastError('Không sao chép được. Hãy bôi đen đường dẫn để chép.'); });
   },
   'ref-rotate': function() {
     if (confirm('Đổi mã QR?\n\nMã cũ hết dùng ngay. Trọng tài phải quét mã mới; trận đang chấm dở bằng mã cũ sẽ không gửi được.')) return createCode(TourUI.state.tournamentId, RefereeUI.board(TourUI.state.tournamentId).id);

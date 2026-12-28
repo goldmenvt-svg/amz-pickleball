@@ -1218,5 +1218,22 @@ check('all six helpers preserve frozen inputs', function() {
   deq([matches, groups, tournament, mode, settings, rrSettings], before);
 });
 
+check('điều phối sân: gợi ý không trùng người, ưu tiên sân đã xếp, báo ai đang bận', () => {
+  const m = (id, a, b, extra) => Object.assign({ id, team_a_id: a, team_b_id: b, status: 'scheduled' }, extra);
+  const people = { A: ['a1', 'a2'], B: ['b1', 'b2'], C: ['c1', 'c2'], D: ['d1', 'd2'], E: ['e1', 'e2'], F: ['f1', 'f2'], A2: ['a1', 'x'] };
+  const plan = h.planCourts([
+    m('live', 'A', 'B', { court_number: 2, on_court_at: '2026-12-27T01:00:00Z' }),
+    m('busy', 'A2', 'C', { scheduled_time: '2026-12-27T08:00' }),
+    m('one', 'C', 'D', { scheduled_time: '2026-12-27T08:10' }),
+    m('two', 'C', 'E', { scheduled_time: '2026-12-27T08:20' }),
+    m('three', 'E', 'F', { scheduled_time: '2026-12-27T08:30', court_number: 1 }),
+    m('done', 'E', 'F', { status: 'completed', court_number: 3, on_court_at: 'x' }),
+    m('wait', 'E', null)
+  ], 4, people);
+  assert.deepStrictEqual(Array.from(plan.courts, (c) => [c.number, c.match && c.match.id, c.next && c.next.id]), [[1, null, 'three'], [2, 'live', null], [3, null, 'one'], [4, null, null]]);
+  assert.deepStrictEqual(Array.from(plan.queue, (q) => q.match.id), ['busy', 'one', 'two', 'three']);
+  assert.strictEqual(JSON.stringify(plan.queue[0].busy), '[{"player":"a1","court":2}]');
+});
+
 console.log(`\n${passCount} passed, ${failCount} failed`);
 if (failCount > 0) process.exit(1);

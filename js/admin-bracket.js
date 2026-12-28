@@ -141,7 +141,8 @@ function draftHTML(ev, draft, teams, settings, o) {
   var check = checkDraft(draft, teams);
   var html = '<section class="card tour-block"><div class="tour-block-head"><div><h2>' + (draft.method === 'manual' ? 'Bản tự xếp' : 'Kết quả bốc thăm') + ' <span class="badge badge-orange">Chưa lưu</span>' + (draft.adjusted ? ' <span class="badge badge-blue">Đã chỉnh tay</span>' : '') + '</h2>' +
     (draft.seed ? '<p class="tour-meta">Mã bốc thăm: <strong>' + esc(draft.seed) + '</strong></p>' : '') + '</div>' +
-    '<button type="button" class="btn btn-primary" data-action="confirm-draw"' + (check.ok ? '' : ' disabled') + '>Chốt và tạo trận đấu</button></div>' +
+    '<div class="tour-actions">' + (check.ok ? '<button type="button" class="btn btn-outline" data-action="draw-show">Trình chiếu</button>' : '') +
+    '<button type="button" class="btn btn-primary" data-action="confirm-draw"' + (check.ok ? '' : ' disabled') + '>Chốt và tạo trận đấu</button></div></div>' +
     '<p class="hint-box">' + (draft.method === 'manual' ? 'Chạm một đội ở mục "Chưa xếp" rồi chạm ô muốn đặt. Chạm hai đội đã xếp để đổi chỗ.' : 'Muốn đổi chỗ: chạm một đội, rồi chạm đội kia.') + '</p>';
   if (check.missing.length) {
     html += '<div class="unplaced"><h3>Còn ' + check.missing.length + ' đội chưa xếp</h3><div>' + check.missing.map(function(id) {
@@ -412,7 +413,8 @@ function savedBracketHTML(ev) {
   var view = part === 'groups' ? evGroups.map(function(g, gi) { return groupCardHTML(g, evMatches, advancingRanks(settings, gi, evGroups.length)); }).join('') : knockoutHTML(ev, isSearchHit, true);
   var query = BracketUI.queries[ev.id] || '';
   var html = '<section class="card tour-block"><div class="tour-block-head"><div><h2>Sơ đồ đã chốt</h2><p class="tour-meta">' + esc(notes ? notes + '. ' : '') + 'Chạm trận "Sẵn sàng" để nhập điểm.</p></div>' +
-    '<button type="button" class="btn btn-outline tour-danger" data-action="reset-draw">Chia lại từ đầu</button></div>' +
+    '<div class="tour-actions">' + (evGroups.length ? '<button type="button" class="btn btn-outline" data-action="draw-show">Trình chiếu</button>' : '') +
+    '<button type="button" class="btn btn-outline" data-action="public-open">Cho VĐV xem</button><button type="button" class="btn btn-outline tour-danger" data-action="reset-draw">Chia lại từ đầu</button></div></div>' +
     (eventWaitingForKnockout([ev.id]) ? knockoutHintHTML(ev, 'Vòng bảng đã xong.') : '') +
     '<div class="bracket-tools">' + (evGroups.length && settings.format !== 'round_robin' ? '<div class="tour-events" role="group" aria-label="Phần của sơ đồ">' + [['groups', 'Vòng bảng'], ['knockout', 'Vòng loại trực tiếp']].map(function(p) {
       return '<button type="button" class="tour-chip" data-action="part" data-part="' + p[0] + '" aria-pressed="' + (p[0] === part) + '">' + p[1] + '</button>';

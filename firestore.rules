@@ -133,6 +133,12 @@ service cloud.firestore {
       allow list, write: if isAdmin();
     }
 
+    // Bản sao sơ đồ cho VĐV và khán giả, chỉ có khi admin bấm công khai. Không chứa SĐT, email, Elo.
+    match /public_draws/{tournamentId} {
+      allow get: if true;
+      allow list, write: if isAdmin();
+    }
+
     // Trọng tài chỉ tạo phiếu và đọc lại đúng phiếu mình biết id (để biết đã vào bảng đấu chưa).
     match /score_sheets/{sheetId} {
       allow get: if true;
