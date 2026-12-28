@@ -286,7 +286,7 @@ check('nội dung cũ không ghi thể thức dùng mặc định', () => {
   const legacy = { format: 'groups_knockout', thirdPlace: false, advancePerGroup: 2, drawMethod: 'seeded', knockoutSlots: null };
   deq(h.getEventSettings({}), legacy);
   deq(h.getEventSettings(undefined), legacy);
-  deq(h.getEventSettings({ format: 'lạ', advance_per_group: 9, draw_method: 'x', third_place: 'có' }), legacy);
+  deq(h.getEventSettings({ format: 'lạ', advance_per_group: 'x', draw_method: 'x', third_place: 'có' }), legacy);
   deq(h.getEventSettings({ format: 'knockout', advance_per_group: 1, draw_method: 'random', third_place: true }),
     { format: 'knockout', thirdPlace: true, advancePerGroup: 1, drawMethod: 'random', knockoutSlots: null });
 });
@@ -691,6 +691,28 @@ check('nhất và nhì cùng bảng ở hai nửa sơ đồ, chỉ gặp lại �
     for (let i = 0; i < g; i++) assert.notStrictEqual(half('r1g' + i), half('r2g' + i), `${g} bảng, bảng ${i + 1}`);
     assert.strictEqual(new Set(slots.filter(Boolean)).size, 2 * g);
   }
+});
+// ---- Số đội đi tiếp do ban tổ chức chọn ----
+check('số đội đi tiếp: đọc được 3, 4; giá trị lạ về 2', () => {
+  const per = (v) => h.getEventSettings({ advance_per_group: v }).advancePerGroup;
+  assert.deepStrictEqual([1, 2, 3, 4, 0, -1, 2.5, '3', undefined].map(per), [1, 2, 3, 4, 2, 2, 2, 2, 2]);
+});
+check('chọn được tối đa bằng bảng ít đội nhất, tổng không quá 64 đội', () => {
+  assert.deepStrictEqual([[5, 5], [5, 4, 4], [5], [2, 2], Array(16).fill(5)].map((s) => h.maxAdvance(plain(s))), [5, 4, 5, 2, 4]);
+});
+check('sơ đồ theo số đội đi tiếp: đủ hạng, đúng luật, đọc lại ra đúng số', () => {
+  for (const [groups, size] of [[1, 5], [2, 5], [3, 5], [4, 4], [6, 5], [16, 4]]) {
+    const sizes = Array(groups).fill(size);
+    for (let per = groups === 1 ? 2 : 1; per <= h.maxAdvance(sizes); per++) {
+      const slots = plain(h.advanceSlots(groups, per)), tag = `${groups} bảng lấy ${per}`;
+      assert.strictEqual(slots.filter(Boolean).length, groups * per, tag);
+      assert.ok(h.checkKnockoutSlots(slots, sizes).ok, tag);
+      assert.strictEqual(h.advanceCount(slots, groups), per, tag);
+      assert.deepStrictEqual(plain(h.advancingRanks({ format: 'groups_knockout', knockoutSlots: slots }, 0, groups)), Array.from({ length: per }, (_, i) => i + 1), tag);
+      for (let i = 0; groups > 1 && i < slots.length; i += 2) if (slots[i] && slots[i + 1]) assert.notStrictEqual(slots[i].slice(2), slots[i + 1].slice(2), tag + ': cùng bảng gặp ngay');
+    }
+  }
+  assert.strictEqual(h.advanceCount(['r1g0', 'r2g1', 'r1g1', 'r3g0'], 2), null);
 });
 // ---- Bản chia bảng của ban tổ chức ----
 const readList = (text, doubles = true) => plain(h.parseGroupList(text.split('\n').map((l) => l.split('\t')), doubles));

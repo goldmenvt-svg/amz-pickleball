@@ -47,6 +47,10 @@ function refSwitchAt(target, gameIndex) {
   return gameIndex === 1 ? null : { 11: 6, 15: 8, 21: 11 }[target];
 }
 
+function refSwitchDue(g, target, byTwo, gameIndex) {
+  return !refGameWinner(g.a, g.b, target, byTwo) && Math.max(g.a, g.b) === refSwitchAt(target, gameIndex);
+}
+
 function refGamesText(games) {
   return games.map(function(g) { return g.a + '–' + g.b; }).join(', ');
 }
@@ -82,6 +86,6 @@ function refFromFirestore(value) {
 if (typeof module !== 'undefined') {
   module.exports = {
     REF_TARGETS: REF_TARGETS, refGameWinner: refGameWinner, refGameValid: refGameValid, refNextStep: refNextStep, refSheetResult: refSheetResult,
-    refSwitchAt: refSwitchAt, refGamesText: refGamesText, refSafeSignature: refSafeSignature, refToFirestore: refToFirestore, refFromFirestore: refFromFirestore
+    refSwitchAt: refSwitchAt, refSwitchDue: refSwitchDue, refGamesText: refGamesText, refSafeSignature: refSafeSignature, refToFirestore: refToFirestore, refFromFirestore: refFromFirestore
   };
 }

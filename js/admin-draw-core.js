@@ -389,7 +389,7 @@ function getEventSettings(ev) {
   return {
     format: DRAW_FORMATS.indexOf(ev.format) >= 0 ? ev.format : 'groups_knockout',
     thirdPlace: ev.third_place === true,
-    advancePerGroup: ev.advance_per_group === 1 ? 1 : 2,
+    advancePerGroup: Number.isInteger(ev.advance_per_group) && ev.advance_per_group > 0 ? ev.advance_per_group : 2,
     knockoutSlots: Array.isArray(ev.knockout_slots) && ev.knockout_slots.length ? ev.knockout_slots.slice() : null,
     drawMethod: DRAW_METHODS.indexOf(ev.draw_method) >= 0 ? ev.draw_method : 'seeded'
   };
@@ -405,7 +405,7 @@ function advancingRanks(settings, groupIndex, groupCount) {
   var ranks = [];
   if (settings.format !== 'round_robin' && settings.knockoutSlots) {
     settings.knockoutSlots.map(parseKnockoutSource).forEach(function(s) { if (s && s.group === groupIndex) ranks.push(s.rank); });
-    return ranks.sort();
+    return ranks.sort(function(a, b) { return a - b; });
   }
   for (var r = 1; r <= advancingPerGroup(settings, groupCount); r++) ranks.push(r);
   return ranks;
@@ -1068,13 +1068,31 @@ function resolveKnockoutSlots(slots, standings) {
 }
 
 function defaultKnockoutSlots(groupCount, settings) {
-  var per = advancingPerGroup(settings, groupCount), standings = [];
-  for (var g = 0; g < groupCount; g++) {
-    standings.push([]);
-    for (var rank = 1; rank <= per; rank++) standings[g].push('r' + rank + 'g' + g);
+  return advanceSlots(groupCount, advancingPerGroup(settings, groupCount));
+}
+
+// The bracket when the first `per` teams of every group go through.
+function advanceSlots(groupCount, per) {
+  var seeds = [];
+  for (var rank = 1; rank <= per; rank++) {
+    for (var g = 0; g < groupCount; g++) seeds.push({ id: 'r' + rank + 'g' + g, group: g, rank: rank });
   }
-  var plan = planKnockout({ standingsByGroup: standings, advancePerGroup: per });
-  return plan.ok ? plan.slots.map(function(id) { return id || ''; }) : [];
+  return seeds.length < 2 ? [] : placeSeeds(seeds, groupCount > 1).map(function(s) { return s ? s.id : ''; });
+}
+
+// The opposite: how many teams of every group go through, or null when groups differ or places were picked by hand.
+function advanceCount(slots, groupCount) {
+  var used = slots.filter(Boolean), per = used.length / groupCount;
+  if (!Number.isInteger(per)) return null;
+  return used.every(function(source) {
+    var s = parseKnockoutSource(source);
+    return s && !s.best && s.rank <= per;
+  }) ? per : null;
+}
+
+// Every group sends the same number of teams, so the smallest group sets the limit.
+function maxAdvance(sizes) {
+  return Math.min(Math.min.apply(null, sizes), Math.floor(MAX_KNOCKOUT_TEAMS / sizes.length));
 }
 
 // Same matches as the real knockout, with "Nhất bảng A" in place of team ids.
