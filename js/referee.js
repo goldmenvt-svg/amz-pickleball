@@ -2,7 +2,7 @@
 // Every tap is kept on the phone, so a closed page or a lost connection never loses a match.
 
 /* global window, document, navigator, localStorage, location, fetch, AbortController, setTimeout, clearTimeout, setInterval, crypto, confirm,
-   REF_TARGETS, refGameWinner, refNextStep, refSheetResult, refSwitchAt, refGamesText, refToFirestore, refFromFirestore */
+   REF_TARGETS, refGameWinner, refNextStep, refSheetResult, refSwitchDue, refGamesText, refToFirestore, refFromFirestore */
 
 (function() {
   var API = 'https://firestore.googleapis.com/v1/projects/amz-pickleball/databases/(default)/documents';
@@ -13,6 +13,48 @@
   // {name, court, target, byTwo, draft, sheets: [{id, sheet, label, state}]}; state: queued, sent, applied, review, dismissed, refused.
   var saved = Object.assign({ name: '', draft: null, sheets: [] }, readJSON(STORE));
   court = saved.court || '';
+
+  // ---- Feedback for every tap ----
+  // An iPhone cannot vibrate from a web page, so a tap always has a sound as well.
+  var audio = null;
+  function tones(list) {
+    if (saved.mute) return;
+    try {
+      if (!audio) {
+        audio = new (window.AudioContext || window.webkitAudioContext)();
+        // Lets an iPhone play even when its silent switch is on.
+        if (navigator.audioSession) navigator.audioSession.type = 'playback';
+      }
+      if (audio.state !== 'running') audio.resume();
+      list.forEach(function(pitch, i) {
+        var at = audio.currentTime + i * 0.16, tone = audio.createOscillator(), volume = audio.createGain();
+        tone.type = 'triangle';
+        tone.frequency.value = pitch;
+        volume.gain.setValueAtTime(0.7, at);
+        volume.gain.exponentialRampToValueAtTime(0.001, at + 0.14);
+        tone.connect(volume);
+        volume.connect(audio.destination);
+        tone.start(at);
+        tone.stop(at + 0.15);
+      });
+    } catch (e) { /* no sound on this phone: the score still counts */ }
+  }
+  function buzz(pattern) { if (navigator.vibrate) navigator.vibrate(pattern); }
+
+  // Voices load late on some phones: an empty list means "not known yet", so the phone may try.
+  function speaksVietnamese() {
+    if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) return false;
+    var voices = window.speechSynthesis.getVoices();
+    return !voices.length || voices.some(function(v) { return /^vi/i.test(v.lang); });
+  }
+  function speak(words) {
+    if (saved.mute || !speaksVietnamese()) return;
+    var line = new window.SpeechSynthesisUtterance(words), voice = window.speechSynthesis.getVoices().find(function(v) { return /^vi/i.test(v.lang); });
+    line.lang = 'vi-VN';
+    if (voice) line.voice = voice;
+    if (window.speechSynthesis.speaking) window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(line);
+  }
 
   function readJSON(key) { try { return JSON.parse(localStorage.getItem(key)) || null; } catch (e) { return null; } }
   function save() {
@@ -106,7 +148,7 @@
   function h1(text) { return '<h1 tabindex="-1">' + esc(text) + '</h1>'; }
   function noticeHTML() { return notice ? '<p class="note" role="alert">' + esc(notice) + '</p>' : ''; }
 
-  var ICONS = { undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', close: 'M6 6l12 12M18 6 6 18', check: 'M5 12.5 10 17 19 7', swap: 'M7 4v15M7 19l-3-3M7 19l3-3M17 20V5M17 5l-3 3M17 5l3 3' };
+  var ICONS = { undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', close: 'M6 6l12 12M18 6 6 18', check: 'M5 12.5 10 17 19 7', sound: 'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12', mute: 'M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5', swap: 'M7 4v15M7 19l-3-3M7 19l3-3M17 20V5M17 5l-3 3M17 5l3 3' };
   function icon(name) { return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>'; }
   function button(act, kind, label, more) { return '<button class="btn ' + kind + '" data-act="' + act + '"' + (more || '') + '>' + label + '</button>'; }
 
@@ -166,13 +208,15 @@
   }
 
   function headHTML(d, title, more) {
-    return '<div class="head">' + button('cancel', 'round', icon('close'), ' data-focus="cancel" aria-label="Bỏ trận này"') + '<div>' + h1(title) + '<p class="meta">' + esc(infoText(d.match)) + (more || '') + '</p></div></div>';
+    return '<div class="head">' + button('cancel', 'round', icon('close'), ' data-focus="cancel" aria-label="Bỏ trận này"') + '<div>' + h1(title) + '<p class="meta">' + esc(infoText(d.match)) + (more || '') + '</p></div>' +
+      button('sound', 'round', icon(saved.mute ? 'mute' : 'sound'), ' data-focus="sound" aria-label="Âm thanh khi bấm điểm" aria-pressed="' + !saved.mute + '"') + '</div>';
   }
 
   function setupHTML(d) {
     return headHTML(d, 'Chuẩn bị trận đấu') + '<div class="next blue">' + teamsHTML(d.match) + '</div><h2 id="ref-target">Chạm mấy điểm?</h2><div class="choices" role="group" aria-labelledby="ref-target">' + REF_TARGETS.map(function(t) {
       return button('target', '', 'Chạm ' + t, ' data-focus="target-' + t + '" data-target="' + t + '" aria-pressed="' + (d.target === t) + '"');
-    }).join('') + '</div>' + button('by-two', 'wide', 'Thắng cách 2 điểm: ' + (d.byTwo ? 'Có' : 'Không'), ' data-focus="by-two" aria-pressed="' + d.byTwo + '"') + button('setup-done', 'go wide', 'Tiếp tục');
+    }).join('') + '</div>' + button('by-two', 'wide', 'Thắng cách 2 điểm: ' + (d.byTwo ? 'Có' : 'Không'), ' data-focus="by-two" aria-pressed="' + d.byTwo + '"') +
+      (speaksVietnamese() ? '' : '<p class="meta">Điện thoại này chưa có giọng đọc tiếng Việt. Đến lúc đổi sân sẽ có chuông và dòng nhắc trên màn hình.</p>') + button('setup-done', 'go wide', 'Tiếp tục');
   }
 
   function placeHTML(d) {
@@ -220,7 +264,7 @@
   }
 
   function scoreHTML(d) {
-    var g = d.current, winner = refGameWinner(g.a, g.b, d.target, d.byTwo), swap = !winner && Math.max(g.a, g.b) === refSwitchAt(d.target, d.games.length);
+    var g = d.current, winner = refGameWinner(g.a, g.b, d.target, d.byTwo), swap = refSwitchDue(g, d.target, d.byTwo, d.games.length);
     return headHTML(d, 'Game ' + (d.games.length + 1) + ', chạm ' + d.target, d.games.length ? '. Đã đánh: ' + refGamesText(d.games) : '') + noticeHTML() +
       '<div class="court">' + halfHTML(d, 'a') + (swap ? '<div class="net swap">' + icon('swap') + 'Mời hai đội đổi sân</div>' : '<div class="net"></div>') + halfHTML(d, 'b') + '</div><div class="bar">' +
       (winner ? button('undo', 'round', icon('undo'), ' data-focus="undo" aria-label="' + esc(undoText(d)) + '"') + button('game-done', 'go', icon('check') + 'Kết thúc game ' + refGamesText([g]), ' data-focus="game-done"')
@@ -301,12 +345,21 @@
     'point': function(e, d) {
       var by = Number(e.by), g = d.current;
       if (by > 0 ? refGameWinner(g.a, g.b, d.target, d.byTwo) : !g[e.side]) return;
+      var wasDue = refSwitchDue(g, d.target, d.byTwo, d.games.length);
       change(d, function(c) { c[e.side] += by; });
       if (by > 0) scored = e.side;
-      if (by > 0 && navigator.vibrate) navigator.vibrate(15);
+      if (by > 0 && !wasDue && refSwitchDue(d.current, d.target, d.byTwo, d.games.length)) {
+        tones([660, 880, 1175]);
+        buzz([200, 100, 200]);
+        speak('Đổi sân. Mời hai đội đổi sân.');
+      } else {
+        tones([by > 0 ? 880 : 440]);
+        buzz(40);
+      }
     },
     'tick': function(e, d) { change(d, function(c) { var n = Number(e.n); c[e.field] = c[e.field] === n ? n - 1 : n; }); },
-    'undo': function(e, d) { if (d.history.length) { d.current = JSON.parse(d.history.pop()); say(d.current.a + ' – ' + d.current.b); } },
+    'sound': function() { saved.mute = !saved.mute; tones([880]); speak('Đã bật âm thanh.'); },
+    'undo': function(e, d) { if (d.history.length) { tones([440]); buzz(40); d.current = JSON.parse(d.history.pop()); say(d.current.a + ' – ' + d.current.b); } },
     'game-done': function(e, d) {
       if (!refGameWinner(d.current.a, d.current.b, d.target, d.byTwo)) return;
       d.games.push(d.current);

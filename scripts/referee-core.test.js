@@ -49,6 +49,8 @@ check('đổi sân: 6 khi chạm 11, 8 khi chạm 15, 11 khi chạm 21; game 1 v
   assert.deepStrictEqual([11, 15, 21].map((t) => r.refSwitchAt(t, 0)), [6, 8, 11]);
   assert.strictEqual(r.refSwitchAt(11, 1), null);
   assert.strictEqual(r.refSwitchAt(11, 2), 6);
+  const due = (a, b, game = 0) => r.refSwitchDue({ a, b }, 11, true, game);
+  assert.deepStrictEqual([due(5, 5), due(6, 5), due(6, 6), due(7, 6), due(6, 0, 1), due(0, 6, 2)], [false, true, true, false, false, true]);
 });
 check('chữ ký chỉ nhận ảnh PNG', () => {
   assert.strictEqual(r.refSafeSignature('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA');

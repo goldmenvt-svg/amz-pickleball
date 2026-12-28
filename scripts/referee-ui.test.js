@@ -1,5 +1,5 @@
 // Trang trọng tài trên trình duyệt thật, máy chủ Firestore giả. Không gọi máy chủ thật.
-/* global window, document, innerWidth */
+/* global window, document, navigator, innerWidth */
 
 const assert = require('assert');
 const fs = require('fs');
@@ -98,6 +98,63 @@ check('trận 1 game: chấm, ký, gửi đủ thông tin', async ({ page, serve
   assert.deepStrictEqual([sheet.match_id, sheet.team_a_id, sheet.team_b_id, sheet.referee, sheet.status, sheet.games[0].first_a, sheet.games[0].first_b, sheet.games[0].to_a], ['m1', 'ta', 'tb', 'Trọng tài mẫu', 'new', 1, 0, 1]);
   assert.ok(core.refSafeSignature(sheet.signature) && sheet.signature.length < 60000);
   assert.strictEqual(await page.locator(act('match', '[data-id="m1"]')).count(), 0, 'trận vừa gửi không còn trong danh sách');
+});
+// Ghi lại tiếng, rung, lời đọc thay cho loa thật.
+const listen = (page, voices = ['vi-VN']) => page.evaluate((langs) => {
+  window.heard = { tones: 0, buzz: [], said: [] };
+  const node = () => ({ connect: (x) => x, frequency: {}, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, start() { window.heard.tones++; }, stop() {} });
+  window.AudioContext = function() { return { state: 'running', currentTime: 0, destination: {}, createOscillator: node, createGain: node, resume() {} }; };
+  navigator.vibrate = (p) => window.heard.buzz.push(p);
+  window.SpeechSynthesisUtterance = function(t) { this.text = t; };
+  Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { speaking: false, cancel() {}, getVoices: () => langs.map((lang) => ({ lang })), speak(u) { window.heard.said.push([u.text, u.lang]); } } });
+}, voices);
+const heard = (page) => page.evaluate(() => window.heard);
+
+check('mỗi lần bấm điểm có tiếng và rung; đến lúc đổi sân thì đọc tiếng Việt đúng một lần', async ({ page }) => {
+  await start(page);
+  await listen(page);
+  await toScore(page);
+  await points(page, 5, 5);
+  let h = await heard(page);
+  assert.strictEqual(h.tones, 10);
+  assert.strictEqual(h.buzz.length, 10);
+  assert.deepStrictEqual(h.said, []);
+  await points(page, 1, 0);
+  h = await heard(page);
+  assert.ok(h.tones > 11, 'đổi sân có thêm chuông');
+  assert.ok(Array.isArray(h.buzz[10]), 'đổi sân rung nhiều nhịp');
+  assert.strictEqual(h.said.length, 1);
+  assert.match(h.said[0][0], /đổi sân/i);
+  assert.strictEqual(h.said[0][1], 'vi-VN');
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'swap.png') });
+  await points(page, 0, 1);
+  assert.strictEqual((await heard(page)).said.length, 1, '6–6 không đọc lại');
+  await page.click(act('point', '[data-side="b"][data-by="-1"]'));
+  assert.strictEqual((await heard(page)).buzz.length, 13, 'bớt điểm cũng rung');
+});
+check('tắt âm thanh: không tiếng, không đọc, vẫn rung; mở lại trang vẫn tắt', async ({ page }) => {
+  await start(page);
+  await listen(page);
+  await toScore(page);
+  await page.click(act('sound'));
+  await points(page, 6, 0);
+  const h = await heard(page);
+  assert.deepStrictEqual([h.tones, h.said.length, h.buzz.length], [0, 0, 6]);
+  await page.reload();
+  await page.waitForSelector(act('sound'));
+  assert.strictEqual(await page.getAttribute(act('sound'), 'aria-pressed'), 'false');
+});
+check('máy không có giọng Việt hoặc không có loa: vẫn chấm được, không đọc giọng nước ngoài', async ({ page }) => {
+  await start(page);
+  await listen(page, ['en-US']);
+  await toScore(page);
+  await points(page, 6, 0);
+  assert.deepStrictEqual((await heard(page)).said, []);
+  await page.evaluate(() => { window.AudioContext = function() { throw new Error('no audio'); }; });
+  await page.reload();
+  await page.evaluate(() => { window.AudioContext = function() { throw new Error('no audio'); }; });
+  await page.click(act('point', '[data-side="a"][data-by="1"]'));
+  assert.match(await text(page), /7/);
 });
 check('trận 3 game: 1–1 thì phải đánh game 3, tỷ số là số game thắng', async ({ page, server, dialogs }) => {
   await start(page);
