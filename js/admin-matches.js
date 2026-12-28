@@ -1,7 +1,7 @@
 // "Lịch & điểm" and "Xếp hạng" tabs of the tournament page, and the "Nhập điểm" page for a whole tournament.
 // Courts and times save themselves one field at a time, so two people can plan at once without erasing each other.
 
-/* global withdrawnTeams, incidentText, document, setTimeout, clearTimeout, TourUI, tournaments, events, groups, matches, registrations, currentTournamentId:writable, _fsdb, _scoreDrafts, esc, toast, showToastError,
+/* global groupRefereeHTML, matchRefereeHTML, withdrawnTeams, incidentText, document, setTimeout, clearTimeout, TourUI, tournaments, events, groups, matches, registrations, currentTournamentId:writable, _fsdb, _scoreDrafts, esc, toast, showToastError,
    getTeamName, waitingTeamLabel, roundLabelVi, formatDateDMY, eventsOfTournament, activeTournament, eventWaitingForKnockout, findScheduleConflicts, reloadAfterRemoteChange,
    scoreSideHTML, rememberScoreDraft, submitScore, matchHit, foundText, groupTableHTML, knockoutHTML, focusSelectors, restoreFocus, refreshTournamentPage,
    showLoading, planSchedule, minutesOf, timeOfMinutes, getEventSettings, advancingRanks, matchState, MATCH_STATE_LABELS, matchSections, matchGames, refGamesText, filterMatches, sortByTime, timeInputMode, scheduledTime, eventPodium */
@@ -33,7 +33,7 @@ var MatchesUI = {
     var mode = MatchesUI.filters[ev.id] || 'all', query = MatchesUI.queries[ev.id] || '';
     var options = { prefix: 't', schedule: true, conflicts: findScheduleConflicts(matches, registrations) };
     var view = matchSections(filterMatches(list, mode), groups.filter(function(g) { return g.event_id === ev.id; })).map(function(s) {
-      return '<section class="card tour-block"><h2>' + esc(s.name || roundLabelVi(s.roundType)) + '</h2>' + openFirst(s.matches).map(function(m) {
+      return '<section class="card tour-block"><h2>' + esc(s.name || roundLabelVi(s.roundType)) + '</h2>' + sectionRefereeHTML(s) + openFirst(s.matches).map(function(m) {
         return matchRowHTML(m, Object.assign({ isHit: matchHit(m, query) }, options));
       }).join('') + '</section>';
     }).join('');
@@ -57,10 +57,15 @@ var MatchesUI = {
       }).join('') + '</ol>'
       : '<p class="tour-meta">' + (settings.format === 'round_robin' ? 'Hạng chung cuộc hiện khi mọi trận đã xong.' : 'Hạng chung cuộc hiện khi chung kết xong.') + '</p>') + '</section>' + knockoutHTML(ev) +
       evGroups.map(function(g, gi) {
-        return '<section class="card group-card"><h3>' + esc(g.name) + '</h3><div class="table-scroll">' + groupTableHTML(g, list, advancingRanks(settings, gi, evGroups.length), true) + '</div></section>';
+        return '<section class="card group-card"><h3>' + esc(g.name) + '</h3>' + groupRefereeHTML(g) + '<div class="table-scroll">' + groupTableHTML(g, list, advancingRanks(settings, gi, evGroups.length), true) + '</div></section>';
       }).join('');
   }
 };
+
+function sectionRefereeHTML(section) {
+  var group = section.roundType === 'group' && groups.find(function(g) { return g.id === section.key; });
+  return group ? groupRefereeHTML(group) : '';
+}
 
 function noBracketHTML(text) {
   return '<div class="card empty-state"><p>' + text + ' Hãy bốc thăm và chốt sơ đồ trước.</p><button type="button" class="btn btn-primary" data-action="tab" data-tab="bracket">Đến tab Sơ đồ</button></div>';
@@ -139,7 +144,7 @@ function matchRowHTML(match, options) {
   var editable = options.schedule && !done;
   var info = [editable ? '' : scheduleInfo(match), options.eventName, options.place, options.schedule && match.match_number ? 'Trận ' + match.match_number : ''].filter(Boolean).join(' · ');
   return '<article class="mrow ' + state + (options.isHit ? ' is-hit' : '') + '" data-id="' + esc(match.id) + '" tabindex="-1" aria-label="' + esc('Trận ' + versus) + '">' +
-    '<div class="mcard-top"><span>' + esc(info) + '</span><span class="mcard-state">' + MATCH_STATE_LABELS[state] + '</span></div>' +
+    '<div class="mcard-top"><span>' + esc(info) + '</span><span class="mcard-state">' + MATCH_STATE_LABELS[state] + '</span></div>' + matchRefereeHTML(match) +
     '<div class="mrow-body"><div class="mrow-teams">' + side('a', match.team_a_id, match.score_a) + side('b', match.team_b_id, match.score_b) + '</div>' +
     (editable || ready ? '<div class="mrow-side">' + (editable ? scheduleFieldsHTML(match, versus) : '') +
       (ready ? '<button type="button" class="btn btn-primary' + (hasScoreDraft(match) ? '' : ' is-idle') + '" data-action="row-score" data-id="' + esc(match.id) + '" data-prefix="' + options.prefix + '" data-versus="' + esc(versus) + '" aria-label="' + esc(saveLabel(match) + ' (trận ' + versus + ')') + '">' + esc(saveLabel(match)) + '</button>' : '') + '</div>' : '') + '</div>' +
