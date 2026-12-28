@@ -1,5 +1,5 @@
 // Trang trọng tài trên trình duyệt thật, máy chủ Firestore giả. Không gọi máy chủ thật.
-/* global window, document, navigator, innerWidth */
+/* global window, document, navigator, localStorage, innerWidth */
 
 const assert = require('assert');
 const fs = require('fs');
@@ -16,7 +16,8 @@ const MATCHES = {
 };
 const act = (name, extra = '') => `[data-act="${name}"]${extra}`;
 const tests = [];
-const check = (name, fn, width = 375) => tests.push({ name, fn, width });
+const only = process.argv[2];
+const check = (name, fn, width = 375) => { if (!only || name.includes(only)) tests.push({ name, fn, width }); };
 
 async function open(browser, width) {
   const context = await browser.newContext({ viewport: { width, height: 812 }, hasTouch: true, serviceWorkers: 'block' });
@@ -120,6 +121,121 @@ check('đã giao việc: chạm tên mình, chỉ thấy trận của mình, phi
   assert.strictEqual(Object.values(server.sheets)[0].referee, 'Trọng tài A');
   assert.match(await text(page), /đã chấm xong/);
 });
+const wait = (page, minutes) => page.evaluate((n) => { const real = Date.now(); Date.now = () => real + n * 60000; }, minutes);
+const sheetOf = (server) => Object.values(server.sheets)[0];
+const shot = (page, name) => (process.env.SHOTS ? page.screenshot({ path: path.join(process.env.SHOTS, name + '.png'), fullPage: true }) : null);
+
+check('chấn thương: nghỉ y tế 15 phút, mỗi VĐV một lần, rồi không đánh tiếp được', async ({ page, server, dialogs }) => {
+  await start(page);
+  await toScore(page);
+  await points(page, 8, 5);
+  await page.click(act('incident'));
+  await shot(page, 'incident');
+  await page.click(act('medical'));
+  await page.click(act('patient', '[data-side="a"][data-index="0"]'));
+  assert.match(await text(page), /15:00/);
+  await page.click(act('clock-start'));
+  await wait(page, 5);
+  await page.waitForFunction(() => /^(10:00|9:5\d)$/.test(document.getElementById('ref-clock').textContent));
+  await shot(page, 'medical');
+  await wait(page, 11);
+  await page.waitForFunction(() => /Hết giờ/.test(document.getElementById('app').innerText));
+  await page.click(act('resume'));
+  assert.match(await text(page), /Kết thúc|Hoàn tác/, 'trở lại bảng điểm');
+  await page.click(act('incident'));
+  await page.click(act('medical'));
+  assert.ok(await page.isDisabled(act('patient', '[data-side="a"][data-index="0"]')), 'mỗi VĐV chỉ một lần mỗi trận');
+  await page.click(act('incident-back'));
+  await page.click(act('retire'));
+  assert.ok(await page.isDisabled(act('incident-done')));
+  await page.click(act('loser', '[data-side="a"]'));
+  assert.match(await text(page), /đánh tiếp một mình/);
+  await page.click(act('best-of', '[data-n="1"]'));
+  assert.match(await text(page), /Cường - Đức thắng 11–8/);
+  await shot(page, 'retire');
+  await page.click(act('incident-done'));
+  await page.click(act('submit'));
+  await sent(page);
+  assert.match(dialogs.pop(), /An - Bình không đánh tiếp được\. Cường - Đức thắng 11–8\. Lưu\?/);
+  const sheet = sheetOf(server), result = core.refSheetResult(sheet);
+  assert.deepStrictEqual([sheet.incident, sheet.medical, result.a, result.b, result.rated], [{ type: 'retired', team: 'a', best_of: 1 }, ['An'], 8, 11, true]);
+});
+
+check('người còn lại đánh tiếp một mình: điểm giữ nguyên; quay lại từ bước ký không mất điểm', async ({ page }) => {
+  await start(page);
+  await toScore(page);
+  await points(page, 3, 2);
+  await page.click(act('incident'));
+  await page.click(act('retire'));
+  await page.click(act('loser', '[data-side="b"]'));
+  await page.click(act('best-of', '[data-n="3"]'));
+  await page.click(act('incident-done'));
+  await page.click(act('back-end'));
+  await page.reload();
+  await page.click(act('incident-back'));
+  await page.click(act('resume'));
+  assert.deepStrictEqual(await page.evaluate(() => { const c = JSON.parse(localStorage.getItem(Object.keys(localStorage)[0])).draft; return [c.current.a, c.current.b, c.games.length, c.incident || null, c.step]; }), [3, 2, 0, null, 'score']);
+});
+
+check('giữa hai game: game đã xong không bị tính hai lần', async ({ page, server }) => {
+  await start(page);
+  await toScore(page);
+  await points(page, 11, 4);
+  await page.click(act('game-done'));
+  await page.click(act('incident'));
+  await page.click(act('retire'));
+  await page.click(act('loser', '[data-side="a"]'));
+  assert.strictEqual(await page.locator(act('best-of')).count(), 0, 'đã qua game 1 thì là trận 3 game');
+  await page.click(act('incident-done'));
+  await page.click(act('submit'));
+  await sent(page);
+  assert.deepStrictEqual(sheetOf(server).games.map((x) => [x.a, x.b]), [[11, 4]]);
+  assert.deepStrictEqual(core.refSheetResult(sheetOf(server)).games, [{ a: 11, b: 4 }, { a: 0, b: 11 }, { a: 0, b: 11 }]);
+});
+
+check('vắng mặt: trễ 10 phút mất game 1, đội tới thì đánh game 2; trễ 15 phút mất trận', async ({ page, server, dialogs }) => {
+  await start(page);
+  await page.click(act('match', '[data-id="m1"]'));
+  await page.click(act('incident'));
+  assert.ok(await page.isDisabled(act('medical')) && await page.isDisabled(act('retire')), 'chưa vào trận');
+  await page.click(act('no-show'));
+  await page.click(act('loser', '[data-side="b"]'));
+  await page.click(act('best-of', '[data-n="3"]'));
+  await page.click(act('clock-start'));
+  await wait(page, 4);
+  await page.click(act('late-match'));
+  assert.match(dialogs.pop(), /mới chờ 4 phút.*15 phút/i, 'chưa đủ giờ thì hỏi lại');
+  await page.click(act('back-end'));
+  await wait(page, 7);
+  await page.click(act('late-game'));
+  assert.strictEqual(dialogs.length, 0);
+  assert.match(await text(page), /Đã xử thua game 1/);
+  await shot(page, 'late');
+  await wait(page, 5);
+  await page.click(act('late-match'));
+  assert.strictEqual(dialogs.length, 0);
+  await page.click(act('submit'));
+  await sent(page);
+  assert.match(dialogs.pop(), /Cường - Đức vắng mặt\. An - Bình thắng 2–0/);
+  const result = core.refSheetResult(sheetOf(server));
+  assert.deepStrictEqual([result.a, result.b, result.rated, sheetOf(server).medical], [2, 0, false, undefined]);
+});
+
+check('vắng mặt rồi tới kịp: vào game 2 với game 1 thua 0–11', async ({ page }) => {
+  await start(page);
+  await page.click(act('match', '[data-id="m2"]'));
+  await page.click(act('incident'));
+  await page.click(act('no-show'));
+  await page.click(act('loser', '[data-side="a"]'));
+  await page.click(act('best-of', '[data-n="3"]'));
+  await page.click(act('clock-start'));
+  await wait(page, 11);
+  await page.click(act('late-game'));
+  await page.click(act('arrived'));
+  assert.match(await text(page), /Game 2/);
+  assert.match(await text(page), /0–11/);
+});
+
 check('chấm thay: xem trận khác thấy hết và biết trận của ai', async ({ page, server }) => {
   await claim(page, server);
   await page.click(act('claim', '[data-index="0"]'));

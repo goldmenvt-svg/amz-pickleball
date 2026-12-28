@@ -4,7 +4,7 @@
 /* global window, document, location, navigator, setTimeout, setInterval, crypto, confirm, _fsdb, firebase, tournaments, events, registrations, groups, matches, players,
    esc, toast, showToastError, openModal, closeModal, getTeamName, getPlayerNameById, isDoublesEvent, splitPairName, roundLabelVi, formatDateDMY, matchState, matchGames,
    TourUI, renderScores, renderEloTable, refreshTournamentPage, applyScoreResult, commitScoreAndEloTransaction, SCORE_TRANSACTION_MESSAGES, qrMatrix, refSheetResult, refGamesText, refSafeSignature,
-   refereeDuties, uncoveredDuties, assignMatches, refereeClashes, shareDuties, parseRefereeNames */
+   refereeDuties, uncoveredDuties, assignMatches, refereeClashes, shareDuties, parseRefereeNames, planWithdrawal, incidentText, commitWalkover, showIncidentChange, reloadAfterRemoteChange */
 
 var RefereeUI = {
   boards: [],       // {id: code, tournament_id, name, date, matches}, as last written by this browser or read from the server
@@ -113,13 +113,20 @@ function sheetTournament(sheet) {
   return ev ? ev.tournament_id : board ? board.tournament_id : null;
 }
 
+function medicalHTML(sheet) {
+  return Array.isArray(sheet.medical) && sheet.medical.length ? '<p>Nghỉ y tế: ' + esc(sheet.medical.map(String).join(', ')) + '</p>' : '';
+}
+
 function reviewHTML(sheet) {
   var result = refSheetResult(sheet), m = matches.find(function(x) { return x.id === sheet.match_id; });
   var open = result.ok && m && matchState(m) === 'ready' && m.team_a_id === sheet.team_a_id && m.team_b_id === sheet.team_b_id;
   var games = Array.isArray(sheet.games) ? sheet.games.filter(Boolean) : [];
-  return '<div class="ref-sheet"><div><strong>' + esc(getTeamName(sheet.team_a_id)) + ' gặp ' + esc(getTeamName(sheet.team_b_id)) + '</strong><p>Phiếu: ' + esc(refGamesText(games)) + ' · Trọng tài: ' + esc(sheet.referee) + '</p><p>' +
+  var incident = sheetIncident(sheet, result), left = 0;
+  if (open && incident && m.round_type === 'group') left = planWithdrawal(matches.filter(function(x) { return x.event_id === m.event_id; }), incident.team_id).open.length - 1;
+  return '<div class="ref-sheet"><div><strong>' + esc(getTeamName(sheet.team_a_id)) + ' gặp ' + esc(getTeamName(sheet.team_b_id)) + '</strong><p>Phiếu: ' + esc(refGamesText(games)) + ' · Trọng tài: ' + esc(sheet.referee) + '</p>' + medicalHTML(sheet) + (incident ? '<p><strong>' + esc(incidentText(incident)) + '.</strong> Kết quả theo luật: ' + esc(result.a + '–' + result.b) + (result.games.length > 1 ? ' (' + esc(refGamesText(result.games)) + ')' : '') + (result.rated ? '' : ', không tính Elo') + '.' +
+      (open && m.round_type === 'group' ? ' Duyệt xong, đội này bị loại khỏi xếp hạng bảng' + (left ? ', ' + left + ' trận chưa đánh ghi 0–0' : '') + '.' : '') + '</p>' : '') + '<p>' +
     esc(sheet.review_reason || '') + (m && m.status === 'completed' ? ' Kết quả đang dùng: ' + esc(m.score_a + '–' + m.score_b) + '.' : '') + '</p></div><div class="tour-actions">' +
-    (open ? '<button type="button" class="btn btn-primary" data-action="ref-use" data-id="' + esc(sheet.id) + '">Dùng phiếu này</button>' : '') +
+    (open ? '<button type="button" class="btn btn-primary" data-action="ref-use" data-id="' + esc(sheet.id) + '">' + (incident ? 'Duyệt kết quả' : 'Dùng phiếu này') + '</button>' : '') +
     '<button type="button" class="btn btn-outline" data-action="ref-dismiss" data-id="' + esc(sheet.id) + '">Bỏ qua</button></div></div>';
 }
 
@@ -247,12 +254,21 @@ async function receiveSheet(sheet) {
       if (!snap.exists) return reviewSheet(sheet, 'Phiếu dùng mã QR đã đổi hoặc đã tắt.');
     } catch (e) { return false; }
   }
+  if (result.incident) return reviewSheet(sheet, 'Có sự cố, cần bạn duyệt.');
   return saveSheet(sheet, result);
 }
 
+function sheetIncident(sheet, result) { return result.incident ? { type: result.incident.type, team_id: sheet['team_' + result.incident.team + '_id'] } : null; }
+
 async function saveSheet(sheet, result) {
+  var incident = sheetIncident(sheet, result);
   try {
-    var saved = await commitScoreAndEloTransaction(sheet.match_id, result.a, result.b, 'sheet-' + sheet.id, { sheetId: sheet.id, teamAId: sheet.team_a_id, teamBId: sheet.team_b_id, games: result.games });
+    if (incident && !result.rated) {
+      showIncidentChange(await commitWalkover(sheet.match_id, { teamAId: sheet.team_a_id, teamBId: sheet.team_b_id, scoreA: result.a, scoreB: result.b, games: result.games, incident: incident, sheetId: sheet.id }));
+      toast('Đã duyệt: ' + incidentText(incident));
+      return true;
+    }
+    var saved = await commitScoreAndEloTransaction(sheet.match_id, result.a, result.b, 'sheet-' + sheet.id, { sheetId: sheet.id, teamAId: sheet.team_a_id, teamBId: sheet.team_b_id, games: result.games, incident: incident });
     if (matches.some(function(m) { return m.id === sheet.match_id; })) applyScoreResult(saved);
     else await refreshMatchFromServer(sheet.match_id);
     toast('Đã nhận điểm: ' + getTeamName(sheet.team_a_id) + ' gặp ' + getTeamName(sheet.team_b_id) + ', ' + result.a + '–' + result.b);
@@ -260,6 +276,7 @@ async function saveSheet(sheet, result) {
   } catch (e) {
     var reason = e && e.scoreTransactionReason;
     if (!reason || reason === 'transaction_failed') return false;
+    if (incident && reason === 'sheet_used') { await reloadAfterRemoteChange(); return true; }
     if (reason === 'sheet_used' || reason === 'duplicate_operation') { await refreshMatchFromServer(sheet.match_id); return true; }
     if (reason === 'already_completed') await refreshMatchFromServer(sheet.match_id);
     return reviewSheet(sheet, reason === 'already_completed' ? 'Trận này đã có kết quả.' : reason === 'teams_changed' ? 'Hai đội của trận đã đổi sau khi chấm.' : SCORE_TRANSACTION_MESSAGES[reason] || 'Không ghi được phiếu này.');
@@ -342,7 +359,7 @@ async function createCode(tId, oldCode) {
 
 function sheetHTML(sheet, match) {
   var sides = [['a', match.team_a_id], ['b', match.team_b_id]], signature = refSafeSignature(sheet.signature);
-  return (sheet.games || []).map(function(g, i) {
+  return (match.incident ? '<p><strong>' + esc(incidentText(match.incident)) + '.</strong></p>' : '') + medicalHTML(sheet) + (sheet.games || []).map(function(g, i) {
     return '<h4>Game ' + (i + 1) + ': ' + esc(g.a + '–' + g.b) + '</h4><ul class="ref-game">' + sides.map(function(s) {
       var names = teamPlayerNames(s[1], match.event_id), first = g['first_' + s[0]];
       var order = names.length > 1 && (first === 0 || first === 1) ? 'Ô 1: ' + names[first] + ', ô 2: ' + names[1 - first] : names.join(' - ');

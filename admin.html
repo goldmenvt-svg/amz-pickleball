@@ -1777,6 +1777,7 @@ var _fsdb = firebase.firestore();
 <script src="/js/admin-matches.js" onerror="alert('Không tải được phần lịch và điểm. Hãy tải lại trang.')"></script>
 <script src="/js/referee-core.js" onerror="alert('Không tải được phần trọng tài. Hãy tải lại trang.')"></script>
 <script src="/js/admin-qr.js" onerror="alert('Không tải được phần mã QR. Hãy tải lại trang.')"></script>
+<script src="/js/admin-incident.js" onerror="alert('Không tải được phần rút lui và sự cố. Hãy tải lại trang.')"></script>
 <script src="/js/admin-referee.js" onerror="alert('Không tải được phần trọng tài. Hãy tải lại trang.')"></script>
 <script>
 // === TOURNAMENT OS — NEW DATA MODEL ===
@@ -3052,6 +3053,7 @@ function deleteBracketDocs(evId, refs, expectedRevision, eventUpdate) {
 }
 
 async function resetBracket(evId) {
+  if (Object.keys(withdrawnTeams(evId)).length) { showToastError('Đang có đội rút lui. Hãy hoàn tác rút lui ở tab Đội trước khi chia lại.'); return; }
   if (blockResetWithResults(matches, evId)) return;
   if (!confirm('Chia lại từ đầu? Toàn bộ bảng đấu và lịch thi đấu (chưa có kết quả) của nội dung này sẽ bị xóa.')) return;
   showLoading(true);
@@ -3155,6 +3157,8 @@ function applyScoreResult(result) {
   m.games = result.games;
   m.score_sheet_id = result.scoreSheetId;
   m.winner_id = result.winnerId;
+  if (result.incident) m.incident = result.incident;
+  if (result.withdrawal) applyWrites(result.withdrawal);
   m.status = 'completed';
   m.elo_applied = true;
   m.elo_delta = result.eloDelta;
@@ -3428,6 +3432,17 @@ function createScoreTransactionError(reason, originalError) {
 // phiếu trọng tài truyền mã cố định của phiếu nên gửi lại bao nhiêu lần cũng chỉ ghi một lần.
 // sheet (tham số thứ 5, tùy chọn): {sheetId, teamAId, teamBId, games} của phiếu trọng tài; phiếu được đánh
 // dấu 'applied' trong cùng transaction.
+// Teams move only into a match that has not been played, and never over another team.
+function advanceTeamIn(transaction, ref, data, advancement) {
+  if (!advancement || !data || data.status !== 'scheduled' ||
+      data.score_a !== null || data.score_b !== null || data.winner_id !== null ||
+      (data[advancement.field] && data[advancement.field] !== advancement.value)) return null;
+  var update = {};
+  update[advancement.field] = advancement.value;
+  transaction.update(ref, update);
+  return advancement;
+}
+
 async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId, sheet) {
   var scoreCheck = validateScoreForTransaction(scoreA, scoreB);
   if (!scoreCheck.ok) throw createScoreTransactionError(scoreCheck.reason);
@@ -3528,6 +3543,10 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
       loserMatchData = loserSnap.exists ? loserSnap.data() : null;
     }
 
+    // A team that could not finish a group match leaves the group in the same transaction.
+    var incident = sheet && sheet.incident ? sheet.incident : null;
+    var withdraw = incident && matchData.round_type === 'group' ? await readWithdrawal(transaction, matchData.event_id, incident.team_id, incident.type, matchId) : null;
+
     // --- Toàn bộ get() đã xong. Từ đây chỉ tính toán thuần (không get() thêm) rồi queue write. ---
     var plan = planScoreAndEloTransaction(matchData, regAData, regBData, playersById, scoreA, scoreB);
     if (!plan.ok) throw createScoreTransactionError(plan.reason);
@@ -3574,21 +3593,12 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
     if (!revisionBuild.ok) throw createScoreTransactionError(revisionBuild.reason);
 
     // --- Write phase: match -> players -> revision (append-only, chỉ set(), không merge/update/delete). ---
-    transaction.update(matchRef, matchWriteData);
+    transaction.update(matchRef, incident ? Object.assign({ incident: incident }, matchWriteData) : matchWriteData);
+    var withdrawal = withdraw ? withdraw() : null;
     if (sheetRef) transaction.update(sheetRef, { status: 'applied' });
 
-    // Teams move only into a match that has not been played, and never over another team.
-    function advanceTeam(ref, data, advancement) {
-      if (!advancement || !data || data.status !== 'scheduled' ||
-          data.score_a !== null || data.score_b !== null || data.winner_id !== null ||
-          (data[advancement.field] && data[advancement.field] !== advancement.value)) return null;
-      var update = {};
-      update[advancement.field] = advancement.value;
-      transaction.update(ref, update);
-      return advancement;
-    }
-    var advanced = advanceTeam(nextMatchRef, nextMatchData, getKnockoutAdvancement(matchData, plan.winnerId));
-    var loserAdvanced = advanceTeam(loserMatchRef, loserMatchData, getLoserAdvancement(matchData, plan.winnerId));
+    var advanced = advanceTeamIn(transaction, nextMatchRef, nextMatchData, getKnockoutAdvancement(matchData, plan.winnerId));
+    var loserAdvanced = advanceTeamIn(transaction, loserMatchRef, loserMatchData, getLoserAdvancement(matchData, plan.winnerId));
 
     enriched.playerUpdates.forEach(function(u) {
       transaction.update(_fsdb.collection('players').doc(u.playerId), {
@@ -3622,6 +3632,8 @@ async function commitScoreAndEloTransaction(matchId, scoreA, scoreB, operationId
       revisionDocId: revisionState.revisionDocId,
       eloPlayerUpdates: enriched.eloPlayerUpdates,
       playerUpdates: enriched.playerUpdates,
+      incident: incident,
+      withdrawal: withdrawal,
       advanced: advanced,
       loserAdvanced: loserAdvanced
     };
@@ -4576,7 +4588,7 @@ function eventStandingRows(evId) {
       if (ids) return ids.indexOf(r.id) >= 0;
       return r.event_id === evId && gMatches.some(function(m) { return m.team_a_id === r.id || m.team_b_id === r.id; });
     });
-    return calcGroupStandings(gRegs, gMatches);
+    return calcGroupStandings(gRegs, gMatches, withdrawnTeams(evId)).filter(function(row) { return !row.out; });
   });
 }
 

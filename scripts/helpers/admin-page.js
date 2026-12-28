@@ -170,7 +170,7 @@ async function openAdmin({ width, height, data, drawCoreStatus = 200 }) {
   await page.route('**/*', (route) => {
     const url = route.request().url();
     if (url === 'http://amz.test/admin.html') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: fs.readFileSync(ADMIN_HTML, 'utf8') });
-    const script = /^http:\/\/amz\.test\/js\/(admin-(?:draw-core|tournament|bracket|matches|qr|referee)\.js|referee-core\.js)$/.exec(url);
+    const script = /^http:\/\/amz\.test\/js\/(admin-(?:draw-core|tournament|bracket|matches|qr|incident|referee)\.js|referee-core\.js)$/.exec(url);
     if (script) {
       const status = script[1] === 'admin-draw-core.js' ? drawCoreStatus : 200;
       return route.fulfill({ status, contentType: 'text/javascript; charset=utf-8', body: status === 200 ? fs.readFileSync(path.join(SCRIPTS, script[1]), 'utf8') : '' });

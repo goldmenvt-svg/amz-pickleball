@@ -127,7 +127,7 @@
   function render() {
     var draft = saved.draft, next, html;
     if (!draft && !isKnown()) { next = 'name'; html = nameHTML(); }
-    else if (draft) { next = draft.step; html = { setup: setupHTML, place: placeHTML, score: scoreHTML, end: endHTML, sign: signHTML }[draft.step](draft); }
+    else if (draft) { next = draft.step; html = { setup: setupHTML, place: placeHTML, score: scoreHTML, incident: incidentHTML, end: endHTML, sign: signHTML }[draft.step](draft); if (next === 'incident') next += draft.trouble.view; }
     else { next = 'pick'; html = pickHTML(); }
     var active = document.activeElement, focus = next === screen && active && active.dataset ? active.dataset.focus || active.id : null;
     app.innerHTML = html;
@@ -148,7 +148,7 @@
   function h1(text) { return '<h1 tabindex="-1">' + esc(text) + '</h1>'; }
   function noticeHTML() { return notice ? '<p class="note" role="alert">' + esc(notice) + '</p>' : ''; }
 
-  var ICONS = { undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', close: 'M6 6l12 12M18 6 6 18', check: 'M5 12.5 10 17 19 7', sound: 'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12', mute: 'M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5', swap: 'M7 4v15M7 19l-3-3M7 19l3-3M17 20V5M17 5l-3 3M17 5l3 3' };
+  var ICONS = { alert: 'M12 4 2.5 20h19zM12 10v4.5M12 17.4v.1', undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3', close: 'M6 6l12 12M18 6 6 18', check: 'M5 12.5 10 17 19 7', sound: 'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12', mute: 'M4 9v6h4l5 4V5L8 9zM17 9.5l5 5M22 9.5l-5 5', swap: 'M7 4v15M7 19l-3-3M7 19l3-3M17 20V5M17 5l-3 3M17 5l3 3' };
   function icon(name) { return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + ICONS[name] + '"/></svg>'; }
   function button(act, kind, label, more) { return '<button class="btn ' + kind + '" data-act="' + act + '"' + (more || '') + '>' + label + '</button>'; }
 
@@ -239,7 +239,7 @@
     return headHTML(d, 'Chuẩn bị trận đấu') + '<div class="next blue">' + teamsHTML(d.match) + '</div><h2 id="ref-target">Chạm mấy điểm?</h2><div class="choices" role="group" aria-labelledby="ref-target">' + REF_TARGETS.map(function(t) {
       return button('target', '', 'Chạm ' + t, ' data-focus="target-' + t + '" data-target="' + t + '" aria-pressed="' + (d.target === t) + '"');
     }).join('') + '</div>' + button('by-two', 'wide', 'Thắng cách 2 điểm: ' + (d.byTwo ? 'Có' : 'Không'), ' data-focus="by-two" aria-pressed="' + d.byTwo + '"') +
-      (speaksVietnamese() ? '' : '<p class="meta">Điện thoại này chưa có giọng đọc tiếng Việt. Đến lúc đổi sân sẽ có chuông và dòng nhắc trên màn hình.</p>') + button('setup-done', 'go wide', 'Tiếp tục');
+      (speaksVietnamese() ? '' : '<p class="meta">Điện thoại này chưa có giọng đọc tiếng Việt. Đến lúc đổi sân sẽ có chuông và dòng nhắc trên màn hình.</p>') + button('setup-done', 'go wide', 'Tiếp tục') + incidentButton('wide');
   }
 
   function placeHTML(d) {
@@ -291,14 +291,19 @@
     return headHTML(d, 'Game ' + (d.games.length + 1) + ', chạm ' + d.target, d.games.length ? '. Đã đánh: ' + refGamesText(d.games) : '') + noticeHTML() +
       '<div class="court">' + halfHTML(d, 'a') + (swap ? '<div class="net swap">' + icon('swap') + 'Mời hai đội đổi sân</div>' : '<div class="net"></div>') + halfHTML(d, 'b') + '</div><div class="bar">' +
       (winner ? button('undo', 'round', icon('undo'), ' data-focus="undo" aria-label="' + esc(undoText(d)) + '"') + button('game-done', 'go', icon('check') + 'Kết thúc game ' + refGamesText([g]), ' data-focus="game-done"')
-        : button('undo', '', (d.history.length ? icon('undo') : '') + esc(undoText(d)), ' data-focus="undo"' + (d.history.length ? '' : ' disabled'))) + '</div>';
+        : button('undo', '', (d.history.length ? icon('undo') : '') + esc(undoText(d)), ' data-focus="undo"' + (d.history.length ? '' : ' disabled')) + incidentButton('')) + '</div>';
   }
 
   function resultHTML(d) {
-    var next = refNextStep(d.games, d.target, d.byTwo), best = next.canSave ? (next.wins.a > next.wins.b ? 'a' : 'b') : '';
-    return '<table class="result">' + ['a', 'b'].map(function(s) { return '<tr' + (s === best ? ' class="won"' : '') + '><th scope="row">' + esc(d.match['names_' + s].join(' - ')) + '</th>' + d.games.map(function(g) { return '<td>' + g[s] + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
+    if (d.incident) return gamesHTML(d, outcome(d).games, d.incident.team === 'a' ? 'b' : 'a');
+    var next = refNextStep(d.games, d.target, d.byTwo);
+    return gamesHTML(d, d.games, next.canSave ? (next.wins.a > next.wins.b ? 'a' : 'b') : '');
+  }
+  function gamesHTML(d, games, best) {
+    return '<table class="result">' + ['a', 'b'].map(function(s) { return '<tr' + (s === best ? ' class="won"' : '') + '><th scope="row">' + esc(d.match['names_' + s].join(' - ')) + '</th>' + games.map(function(g) { return '<td>' + g[s] + '</td>'; }).join('') + '</tr>'; }).join('') + '</table>';
   }
   function winnerNames(d) {
+    if (d.incident) return d.match[d.incident.team === 'a' ? 'names_b' : 'names_a'].join(' - ');
     var wins = refNextStep(d.games, d.target, d.byTwo).wins;
     return d.match[wins.a > wins.b ? 'names_a' : 'names_b'].join(' - ');
   }
@@ -307,13 +312,110 @@
     var next = refNextStep(d.games, d.target, d.byTwo), n = d.games.length;
     return headHTML(d, 'Xong game ' + n) + resultHTML(d) +
       (next.canSave ? '<h2>' + (n === 1 ? 'Trận chỉ đánh 1 game? ' : '') + esc(winnerNames(d)) + ' thắng trận.</h2>' + button('to-sign', 'go wide', 'Lưu trận') : '<h2>Mỗi đội thắng 1 game, cần đánh game 3.</h2>') +
-      (next.canContinue ? button('next-game', 'wide' + (next.canSave ? '' : ' go'), 'Đánh tiếp game ' + (n + 1)) : '') + button('reopen', 'wide', 'Quay lại sửa game ' + n);
+      (next.canContinue ? button('next-game', 'wide' + (next.canSave ? '' : ' go'), 'Đánh tiếp game ' + (n + 1)) + incidentButton('wide') : '') + button('reopen', 'wide', 'Quay lại sửa game ' + n);
   }
 
   function signHTML(d) {
     return headHTML(d, 'Người thắng ký') + resultHTML(d) +
       '<canvas id="ref-sign" width="600" height="220" role="img" aria-label="Ô ký tên bằng ngón tay"></canvas><p class="meta">' + esc(winnerNames(d)) + ' ký ở ô trắng. Nếu VĐV đã rời sân thì để trống cũng được.</p>' +
       button('submit', 'go wide', 'Lưu và gửi điểm') + button('clear-sign', 'wide', 'Ký lại') + button('back-end', 'wide', 'Quay lại');
+  }
+
+  // ---- Injury, retirement and no-show (rules 21.C, 23.A, 18.F) ----
+  var MINUTE = 60000;
+  function incidentButton(kind) { return button('incident', kind, icon('alert') + 'Sự cố', ' data-focus="incident"'); }
+  function names(d, side) { return d.match['names_' + side].join(' - '); }
+  function minutesWaited(t) { return t.clock ? Math.floor((Date.now() - t.clock) / MINUTE) : 0; }
+  function isMedical(t) { return t.view === 'medical'; }
+
+  // The game on court counts only when the incident came during it: between games it is already among the finished ones.
+  function sheetGames(d) {
+    return d.games.concat(d.trouble && d.trouble.back === 'score' && d.current.a + d.current.b ? [d.current] : []);
+  }
+  function outcome(d) {
+    return refSheetResult({ target: d.target, win_by_two: d.byTwo, games: sheetGames(d), incident: d.incident });
+  }
+  function resultText(result) {
+    var pair = [Math.max(result.a, result.b), Math.min(result.a, result.b)].join('–');
+    return result.games.length > 1 ? pair + ' (' + refGamesText(result.games) + ')' : pair;
+  }
+
+  function clockText(t) {
+    var gone = t.clock ? Math.floor((Date.now() - t.clock) / 1000) : 0, left = isMedical(t) ? Math.max(0, 900 - gone) : gone;
+    return String(Math.floor(left / 60)).padStart(2, '0') + ':' + String(left % 60).padStart(2, '0');
+  }
+  function clockHTML(t) { return '<div class="clock" id="ref-clock" role="timer">' + clockText(t) + '</div>'; }
+
+  function runClock() {
+    var d = saved.draft, t = d && d.step === 'incident' && d.trouble;
+    if (!t || !t.clock || !document.getElementById('ref-clock')) return;
+    document.getElementById('ref-clock').textContent = clockText(t);
+    var passed = (isMedical(t) ? [15] : [10, 15]).filter(function(m) { return minutesWaited(t) >= m; }).length;
+    if (passed <= (t.rung || 0)) return;
+    t.rung = passed;
+    tones([660, 880, 1175]);
+    buzz([200, 100, 200]);
+    speak(isMedical(t) ? 'Hết giờ nghỉ y tế.' : 'Đã trễ ' + (passed === 1 ? 'mười' : 'mười lăm') + ' phút.');
+    save();
+    render();
+  }
+
+  function sidesHTML(d) {
+    return '<h2 id="ref-loser">Đội nào?</h2><div class="pair" role="group" aria-labelledby="ref-loser">' + ['a', 'b'].map(function(s) {
+      return button('loser', 'wide', esc(names(d, s)), ' data-focus="loser-' + s + '" data-side="' + s + '" aria-pressed="' + (d.trouble.team === s) + '"');
+    }).join('') + '</div>' + (d.games.length ? '' : '<h2 id="ref-best">Trận này đánh mấy game?</h2><div class="choices" role="group" aria-labelledby="ref-best">' + [[1, '1 game'], [3, 'Thắng 2 trong 3 game']].map(function(o) {
+      return button('best-of', '', o[1], ' data-focus="best-' + o[0] + '" data-n="' + o[0] + '" aria-pressed="' + (d.trouble.bestOf === o[0]) + '"');
+    }).join('') + '</div>');
+  }
+
+  function incidentHTML(d) { return { menu: menuHTML, medical: medicalHTML, retire: retireHTML, late: lateHTML }[d.trouble.view](d); }
+
+  function menuHTML(d) {
+    var started = d.trouble.back !== 'setup' || d.games.length > 0, played = d.games.length > (d.late ? 1 : 0) || (d.trouble.back === 'score' && d.current.a + d.current.b > 0);
+    return headHTML(d, 'Sự cố') + button('medical', 'wide', 'Nghỉ y tế', started ? '' : ' disabled') + '<p class="meta">Tối đa 15 phút, tính từ lúc người hỗ trợ y tế tới sân. Mỗi VĐV một lần mỗi trận.</p>' +
+      button('retire', 'wide', 'Đội không đánh tiếp được', started ? '' : ' disabled') + '<p class="meta">Chấn thương hoặc bỏ giữa trận. Điểm đã đánh được giữ.</p>' +
+      button('no-show', 'wide', 'Đội vắng mặt', played ? ' disabled' : '') + '<p class="meta">Trễ 10 phút thua game đầu, trễ 15 phút thua cả trận.</p>' + button('resume', 'go wide', 'Trở lại trận đấu');
+  }
+
+  function medicalHTML(d) {
+    var t = d.trouble;
+    if (t.patient) {
+      var over = t.clock && minutesWaited(t) >= 15;
+      return headHTML(d, 'Nghỉ y tế: ' + t.patient.name) + clockHTML(t) + (over ? '<p class="note" role="alert">Hết giờ. VĐV phải vào đánh tiếp hoặc đội dừng trận.</p>' : t.clock ? '' : '<p class="note">Người hỗ trợ y tế tới sân thì bấm giờ.</p>') +
+        (t.clock ? button('resume', 'go wide', 'VĐV đánh tiếp') + button('retire', 'wide', 'Không đánh tiếp được') : button('clock-start', 'go wide', 'Bắt đầu 15 phút') + button('incident-back', 'wide', 'Quay lại'));
+    }
+    return headHTML(d, 'Nghỉ y tế cho ai?') + '<div class="pair">' + ['a', 'b'].map(function(s) {
+      return d.match['names_' + s].map(function(name, i) {
+        var used = (d.medical || []).some(function(m) { return m.key === s + i; });
+        return button('patient', 'wide', esc(name) + (used ? ' (đã nghỉ một lần)' : ''), ' data-side="' + s + '" data-index="' + i + '"' + (used ? ' disabled' : ''));
+      }).join('');
+    }).join('') + '</div>' + button('incident-back', 'wide', 'Quay lại');
+  }
+
+  function decide(d, type) { return { type: type, team: d.trouble.team, best_of: d.games.length ? 3 : d.trouble.bestOf }; }
+
+  function retireHTML(d) {
+    var t = d.trouble, html = headHTML(d, 'Đội không đánh tiếp được') + sidesHTML(d);
+    var preview = Object.assign({}, d, { incident: decide(d, 'retired') }), result = t.team ? outcome(preview) : { ok: false };
+    if (t.team && d.match['names_' + t.team].length > 1) html += '<p class="note">Luật cho người còn lại đánh tiếp một mình. Nếu họ muốn đánh, bấm "Trở lại trận đấu".</p>';
+    if (result.ok) html += resultHTML(preview) + '<h2>' + esc(winnerNames(preview) + ' thắng ' + resultText(result)) + '.</h2>';
+    return html + button('incident-done', 'go wide', 'Tiếp tục tới bước ký', result.ok ? '' : ' disabled') + button('resume', 'wide', 'Trở lại trận đấu') + button('incident-back', 'wide', 'Quay lại');
+  }
+
+  function lateHTML(d) {
+    var t = d.trouble, ready = t.team && (t.bestOf || d.games.length), html = headHTML(d, 'Đội vắng mặt');
+    html += d.late ? '<p class="note">Đã xử thua game 1 cho ' + esc(names(d, d.late)) + '.</p>' : sidesHTML(d);
+    if (ready) {
+      html += clockHTML(t) + (t.clock ? '' : button('clock-start', 'go wide', 'Bắt đầu tính giờ trễ')) +
+        (t.bestOf === 3 && !d.late ? button('late-game', 'wide', 'Xử thua game 1 (trễ 10 phút)') : '') +
+        button('late-match', 'wide', 'Xử thua cả trận (trễ ' + lateLimit(d) + ' phút)');
+    }
+    return html + button('arrived', 'wide' + (t.clock ? ' go' : ''), d.late ? 'Đội đã tới, đánh game 2' : 'Đội đã tới, vào trận') + (d.late ? '' : button('incident-back', 'wide', 'Quay lại'));
+  }
+  function lateLimit(d) { return d.trouble.bestOf === 1 ? 10 : 15; }
+  function mayForfeit(d, limit) {
+    var waited = minutesWaited(d.trouble);
+    return waited >= limit || confirm('Bạn mới chờ ' + waited + ' phút, luật cho ' + limit + ' phút. Vẫn xử thua ' + names(d, d.trouble.team) + '?');
   }
 
   var signed = false;
@@ -394,16 +496,52 @@
     'reopen': function(e, d) { d.current = d.games.pop(); d.step = 'score'; },
     'next-game': function(e, d) { newGame(d); },
     'to-sign': function(e, d) { d.step = 'sign'; },
-    'back-end': function(e, d) { d.step = 'end'; },
+    'back-end': function(e, d) { d.step = d.incident ? 'incident' : 'end'; d.incident = null; },
+    'incident': function(e, d) { d.trouble = { back: d.step, view: 'menu', team: d.late || '', bestOf: d.late ? 3 : 0 }; d.step = 'incident'; },
+    'incident-back': function(e, d) { d.trouble.view = 'menu'; d.trouble.patient = d.trouble.clock = null; },
+    'resume': function(e, d) { d.step = d.trouble.back; d.trouble = null; },
+    'medical': function(e, d) { d.trouble.view = 'medical'; },
+    'patient': function(e, d) { d.trouble.patient = { key: e.side + e.index, side: e.side, name: d.match['names_' + e.side][Number(e.index)] }; },
+    'clock-start': function(e, d) {
+      d.trouble.clock = Date.now();
+      d.trouble.rung = 0;
+      if (d.trouble.patient) d.medical = (d.medical || []).concat({ key: d.trouble.patient.key, name: d.trouble.patient.name });
+    },
+    'retire': function(e, d) {
+      if (d.trouble.patient) d.trouble.team = d.trouble.patient.side;
+      d.trouble.patient = d.trouble.clock = null;
+      d.trouble.view = 'retire';
+    },
+    'no-show': function(e, d) { d.trouble.view = 'late'; },
+    'loser': function(e, d) { d.trouble.team = e.side; },
+    'best-of': function(e, d) { d.trouble.bestOf = Number(e.n); },
+    'incident-done': function(e, d) { d.incident = decide(d, 'retired'); d.step = 'sign'; },
+    'late-game': function(e, d) {
+      if (!mayForfeit(d, 10)) return;
+      var game = { a: 0, b: 0, first_a: null, first_b: null, to_a: 0, to_b: 0, tw_a: 0, tw_b: 0 };
+      d.late = d.trouble.team;
+      game[d.late === 'a' ? 'b' : 'a'] = d.target;
+      d.games = [game];
+    },
+    'late-match': function(e, d) {
+      if (!mayForfeit(d, lateLimit(d))) return;
+      d.incident = decide(d, 'no_show');
+      d.step = 'sign';
+    },
+    'arrived': function(e, d) { if (d.late) newGame(d); else d.step = d.trouble.back; d.trouble = null; },
     'clear-sign': function() {},
     'submit': function(e, d) {
       var next = refNextStep(d.games, d.target, d.byTwo);
-      if (!confirm('Trận này đánh ' + d.games.length + ' game. ' + winnerNames(d) + ' thắng ' + (d.games.length === 1 ? refGamesText(d.games) : Math.max(next.wins.a, next.wins.b) + '–' + Math.min(next.wins.a, next.wins.b) + ' (' + refGamesText(d.games) + ')') + '. Lưu?')) return;
+      if (d.incident) {
+        if (!confirm(names(d, d.incident.team) + (d.incident.type === 'retired' ? ' không đánh tiếp được. ' : ' vắng mặt. ') + winnerNames(d) + ' thắng ' + resultText(outcome(d)) + '. Lưu?')) return;
+      } else if (!confirm('Trận này đánh ' + d.games.length + ' game. ' + winnerNames(d) + ' thắng ' + (d.games.length === 1 ? refGamesText(d.games) : Math.max(next.wins.a, next.wins.b) + '–' + Math.min(next.wins.a, next.wins.b) + ' (' + refGamesText(d.games) + ')') + '. Lưu?')) return;
       var picture = signed ? document.getElementById('ref-sign').toDataURL('image/png') : null;
       var sheet = {
-        code: d.code, match_id: d.match.id, team_a_id: d.match.team_a_id, team_b_id: d.match.team_b_id, target: d.target, win_by_two: d.byTwo, games: d.games,
+        code: d.code, match_id: d.match.id, team_a_id: d.match.team_a_id, team_b_id: d.match.team_b_id, target: d.target, win_by_two: d.byTwo, games: sheetGames(d),
         referee: saved.name, signature: picture && picture.length <= 60000 ? picture : null, status: 'new', created_at: new Date().toISOString()
       };
+      if (d.incident) sheet.incident = d.incident;
+      if (d.medical) sheet.medical = d.medical.map(function(m) { return m.name; });
       saved.sheets = saved.sheets.concat({ id: d.id, sheet: sheet, label: d.match.names_a.join(' - ') + ' gặp ' + d.match.names_b.join(' - '), state: 'queued' }).filter(function(s, i, all) {
         return i >= all.length - 60 || s.state === 'queued' || s.state === 'refused';
       });
@@ -441,6 +579,7 @@
     render();
     keepAwake();
     sendSheets();
+    setInterval(runClock, 500);
     setInterval(function() { if (!document.hidden) sendSheets(); }, 15000);
     setInterval(function() { if (!document.hidden && screen === 'pick' && (!document.activeElement || document.activeElement.id !== 'ref-search')) refresh(); }, 45000);
   }

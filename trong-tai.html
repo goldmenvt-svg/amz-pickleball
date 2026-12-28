@@ -107,8 +107,10 @@
   .net.swap { display: flex; align-items: center; justify-content: center; gap: 10px; height: 46px; background: var(--ball); color: var(--ink); font-size: 17px; font-weight: 800; }
   .bar { display: flex; gap: 10px; padding: 12px 0 10px; }
   .bar .btn { flex: 1; min-height: 56px; }
+  .bar .btn[data-act="incident"] { flex: 0 0 auto; padding: 8px 14px; }
   .bar .btn.round { flex: 0 0 56px; }
   .bar .go { font-size: 18px; }
+  .clock { margin: 14px 0 6px; padding: 14px; border: 3px solid #fff; background: var(--court); color: #fff; font: 900 84px/1 'Archivo', sans-serif; font-stretch: 62%; font-variant-numeric: tabular-nums; text-align: center; }
   @media (max-height: 619px), (max-width: 339px) {
     .score { min-height: 640px; }
     .ball { width: 46px; height: 46px; }

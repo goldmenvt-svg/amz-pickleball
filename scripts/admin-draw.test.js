@@ -224,6 +224,38 @@ check('standings: head-to-head breaks a two-way tie before point difference', ()
   deq(h.calcGroupStandings(regs4, ms3).map((r) => r.regId), ['A', 'B', 'C']);
 });
 
+check('xếp hạng theo luật 2026: đối đầu giữa các đội bằng nhau trước hiệu số', () => {
+  const regs = ['A', 'B', 'C', 'D', 'E'].map((id) => ({ id }));
+  const order = (ms, out) => h.calcGroupStandings(regs, ms, out).map((r) => r.regId).join('');
+  // E 3 thắng; A, B, C cùng 2 thắng, đối đầu A 2, B 1, C 0, còn hiệu số thì C cao nhất; D 1 thắng.
+  const ms = [done('A', 'B', 11, 9), done('A', 'C', 11, 9), done('B', 'C', 11, 9), done('D', 'A', 11, 0), done('E', 'A', 11, 0), done('B', 'D', 11, 9), done('E', 'B', 11, 9),
+    done('C', 'D', 11, 0), done('C', 'E', 11, 0), done('E', 'D', 11, 9)];
+  assert.strictEqual(order(ms), 'EABCD');
+  // vòng tròn A>B>C>A: đối đầu không tách được, dùng hiệu số; hai đội còn bằng nhau thì quay lại đối đầu.
+  const cyc = [done('A', 'B', 11, 9), done('B', 'C', 11, 9), done('C', 'A', 11, 9), done('A', 'D', 11, 5), done('B', 'D', 11, 5), done('C', 'D', 11, 0), done('A', 'E', 11, 5), done('B', 'E', 11, 5), done('C', 'E', 11, 5), done('D', 'E', 11, 1)];
+  assert.strictEqual(order(cyc), 'CABDE');
+});
+
+check('đội rút lui: không tính vào xếp hạng của đội nào, đứng cuối và có nhãn', () => {
+  const regs = ['A', 'B', 'C'].map((id) => ({ id }));
+  const ms = [done('A', 'B', 11, 9), done('C', 'A', 11, 0), done('B', 'C', 11, 0)];
+  const rows = h.calcGroupStandings(regs, ms, { C: 'retired' });
+  deq(rows.map((r) => [r.regId, r.wins, r.losses, r.ptsFor - r.ptsAgainst, r.out || null]), [['A', 1, 0, 2, null], ['B', 0, 1, -2, null], ['C', 0, 0, 0, 'retired']]);
+  deq(h.eventPodium({ format: 'round_robin' }, ms, [], { C: 'retired' }).map((p) => p.teamId), ['A', 'B']);
+});
+
+check('rút lui: việc phải làm tùy đang ở vòng nào', () => {
+  const m = (id, a, b, round, status) => ({ id, team_a_id: a, team_b_id: b, round_type: round, status: status || 'scheduled' });
+  const group = [m('1', 'A', 'B', 'group', 'completed'), m('2', 'A', 'C', 'group'), m('3', 'B', 'C', 'group')];
+  const plan = (ms, id) => { const p = plain(h.planWithdrawal(ms, id)); return [p.kind, p.open.map((x) => x.id).join(), p.played]; };
+  deq(plan(group, 'A'), ['group', '2', 1]);
+  deq(plan(group, 'Z'), ['none', '', 0]);
+  const ko = group.map((x) => ({ ...x, status: 'completed' })).concat(m('4', 'A', 'B', 'final'));
+  deq(plan(ko, 'A'), ['knockout', '4', 2]);
+  deq(plan(ko, 'C'), ['none', '', 2]);
+  deq(plan(group.concat(m('5', 'B', null, 'final')), 'B')[0], 'waiting');
+});
+
 check('standings: exact two-way tie uses head-to-head', () => {
   const regs = [{ id: 'A' }, { id: 'B' }, { id: 'C' }, { id: 'D' }];
   const ms = [done('A', 'C', 11, 0), done('B', 'D', 11, 9), done('B', 'A', 11, 10), done('A', 'D', 11, 0), done('C', 'B', 11, 10), done('C', 'D', 2, 11)];
