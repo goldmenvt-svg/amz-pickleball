@@ -2,7 +2,7 @@
 // Admin nhận phiếu điểm của trọng tài: mã QR, ghi kết quả, phiếu cần xem lại. Máy chủ Firebase giả.
 // Usage: node scripts/admin-referee-ui.test.js [một phần tên bài]
 
-/* global window, document, innerWidth, RefereeUI, openTournamentPage, matches, goPage, commitScoreAndEloTransaction, loadAll */
+/* global window, document, innerWidth, RefereeUI, openTournamentPage, matches, goPage, commitScoreAndEloTransaction, loadAll, resetBracket, generateKnockout */
 
 const assert = require('assert');
 const path = require('path');
@@ -225,6 +225,122 @@ check('tên trọng tài và chữ ký lạ không chạy thành mã', async (pa
   assert.deepStrictEqual(await small(), []);
   await shot('ma');
 }, { width, height: 900, data: setup((d) => d.score_sheets.push(sheet(d, 's1', 'm0', [g(5, 11)], { status: 'review', review_reason: 'Trận này đã có kết quả.' }))) }));
+
+// ---- Sự cố và rút lui. Dữ liệu mẫu: m0 (r0 thắng r1), m1 (r0 thắng r2) đã đấu; m2 r0-r3, m3 r1-r2, m4 r1-r3, m5 r2-r3 chưa đấu ----
+const store = (page) => page.evaluate(() => window.__store);
+const elo = async (page) => JSON.stringify((await store(page)).players.map((p) => p.elo_score));
+const troubled = (type, team, extra) => ({ incident: { type, team, best_of: 1 }, ...extra });
+const withdrawn = async (page) => (await store(page)).events[0].withdrawn || {};
+const row = (page, id) => page.innerText(`.group-table tr[data-id="${id}"]`);
+
+check('sự cố: chờ duyệt, duyệt xong đội bỏ trận bị loại khỏi bảng, trận còn lại 0-0', async (page) => {
+  await openTour(page);
+  const before = await elo(page);
+  await arrive(page, sheet(sampleData(), 's1', 'm3', [g(8, 5)], troubled('retired', 'a', { medical: ['<b>An</b>'] })));
+  await status(page, 's1', 'review');
+  assert.strictEqual((await match(page, 'm3')).status, 'scheduled', 'chưa duyệt thì chưa ghi');
+  const box = await page.innerText('.ref-review');
+  assert.match(box, /không đánh tiếp được/);
+  assert.match(box, /8–11/);
+  assert.match(box, /1 trận chưa đánh/);
+  assert.match(box, /Nghỉ y tế: <b>An<\/b>/);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'approve.png'), fullPage: true });
+  await page.click(act('ref-use'));
+  await status(page, 's1', 'applied');
+  const m3 = await match(page, 'm3'), m4 = await match(page, 'm4'), m2 = await match(page, 'm2');
+  assert.deepStrictEqual([m3.score_a, m3.score_b, m3.winner_id, m3.elo_applied, m3.incident], [8, 11, 'r2', true, { type: 'retired', team_id: 'r1' }]);
+  assert.deepStrictEqual([m4.status, m4.score_a, m4.score_b, m4.winner_id, m4.elo_applied, m4.incident], ['completed', 0, 0, null, false, { type: 'withdrawn', team_id: 'r1' }]);
+  assert.strictEqual(m2.status, 'scheduled');
+  assert.deepStrictEqual(await withdrawn(page), { r1: 'retired' });
+  assert.notStrictEqual(await elo(page), before, 'trận đã đánh vẫn tính Elo');
+  await openTour(page, 'standings');
+  assert.match(await row(page, 'r1'), /Bỏ trận/);
+  assert.match(await row(page, 'r0'), /1–0/, 'trận thắng đội bỏ trận không tính');
+  assert.match(await page.innerText('.group-table tbody tr:last-child'), /Bỏ trận/);
+}, { data: setup() });
+
+check('vắng mặt: ghi 11-0, không đổi Elo; bảng nhiều game không báo lệch', async (page) => {
+  await openTour(page);
+  const before = await elo(page);
+  await arrive(page, sheet(sampleData(), 's1', 'm5', [], troubled('no_show', 'b')));
+  await status(page, 's1', 'review');
+  await page.click(act('ref-use'));
+  await status(page, 's1', 'applied');
+  const m5 = await match(page, 'm5');
+  assert.deepStrictEqual([m5.status, m5.score_a, m5.score_b, m5.winner_id, m5.elo_applied, m5.score_sheet_id], ['completed', 11, 0, 'r2', false, 's1']);
+  assert.strictEqual(await elo(page), before);
+  assert.deepStrictEqual(await withdrawn(page), { r3: 'no_show' });
+  assert.deepStrictEqual(['m2', 'm4'].map(() => 'completed'), [(await match(page, 'm2')).status, (await match(page, 'm4')).status]);
+  await page.click(act('ref-sheet', '[data-id="m5"]'));
+  await page.waitForFunction(() => /vắng mặt/.test(document.getElementById('referee-body').innerText));
+}, { data: setup() });
+
+check('sự cố vòng loại trực tiếp: đối thủ vào thẳng, không loại ai khỏi bảng', async (page) => {
+  await openTour(page);
+  await arrive(page, sheet(await store(page), 's1', 'k1', [], troubled('no_show', 'a')));
+  await status(page, 's1', 'review');
+  await page.click(act('ref-use'));
+  await status(page, 's1', 'applied');
+  assert.deepStrictEqual([(await match(page, 'k1')).winner_id, (await match(page, 'kf')).team_a_id, await withdrawn(page)], ['r3', 'r3', {}]);
+}, { data: setup(knockout) });
+
+function knockout(d) {
+  const base = { event_id: 'e1', group_id: null, status: 'scheduled', score_a: null, score_b: null, winner_id: null, court_number: null, scheduled_time: null };
+  d.matches.forEach((m) => { if (m.status !== 'completed') Object.assign(m, { status: 'completed', score_a: 11, score_b: 5, winner_id: m.team_a_id }); });
+  d.events[0].knockout_generated = true;
+  d.matches.push({ ...base, id: 'k1', round_type: 'semifinal', team_a_id: 'r0', team_b_id: 'r3', next_match_id: 'kf', next_slot: 'a' },
+    { ...base, id: 'k2', round_type: 'semifinal', team_a_id: 'r1', team_b_id: 'r2', next_match_id: 'kf', next_slot: 'b' },
+    { ...base, id: 'kf', round_type: 'final', team_a_id: null, team_b_id: null });
+}
+
+check('đội rút lui: xem trước, ghi 0-0, hoàn tác được; hai đội cùng rút thì trận chung vẫn 0-0', async (page) => {
+  await openTour(page, 'teams');
+  const before = JSON.stringify((await store(page)).matches), menu = (id) => page.click(`#tour-teams tr[data-id="${id}"] summary`);
+  await menu('r1');
+  await page.click(act('team-withdraw', '[data-id="r1"]'));
+  await page.waitForFunction(() => /Rút lui/.test(document.querySelector('#tour-teams tr[data-id="r1"]').innerText));
+  assert.match(page.dialogs.pop(), /2 trận chưa đánh ghi 0–0[\s\S]*1 trận đã đánh[\s\S]*Hoàn tác được/);
+  assert.deepStrictEqual([(await match(page, 'm3')).incident, (await match(page, 'm0')).score_a], [{ type: 'withdrawn', team_id: 'r1' }, 11]);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'withdrawn.png'), fullPage: true });
+  await menu('r2');
+  await page.click(act('team-withdraw', '[data-id="r2"]'));
+  await page.waitForFunction(() => window.__store.events[0].withdrawn.r2);
+  await menu('r1');
+  await page.click(act('team-return', '[data-id="r1"]'));
+  await page.waitForFunction(() => !window.__store.events[0].withdrawn.r1);
+  assert.deepStrictEqual([(await match(page, 'm3')).incident, (await match(page, 'm4')).status], [{ type: 'withdrawn', team_id: 'r2' }, 'scheduled']);
+  await menu('r2');
+  await page.click(act('team-return', '[data-id="r2"]'));
+  await page.waitForFunction(() => !window.__store.events[0].withdrawn.r2);
+  const clean = (list) => list.map((m) => [m.id, m.status, m.score_a, m.score_b, m.winner_id, m.incident || null]);
+  assert.deepStrictEqual(clean((await store(page)).matches), clean(JSON.parse(before)));
+}, { data: setup() });
+
+check('rút lui ở vòng loại trực tiếp: đối thủ vào vòng sau; mất mạng thì không đổi gì', async (page) => {
+  await openTour(page, 'teams');
+  await page.evaluate(() => { window.__offline = true; });
+  await page.click('#tour-teams tr[data-id="r1"] summary');
+  await page.click(act('team-withdraw', '[data-id="r1"]'));
+  await page.waitForFunction(() => /Chưa ghi được/.test(document.body.innerText));
+  await page.evaluate(() => { window.__offline = false; });
+  assert.strictEqual((await match(page, 'k2')).status, 'scheduled');
+  await page.click(act('team-withdraw', '[data-id="r1"]'));
+  await page.waitForFunction(() => window.__store.matches.find((m) => m.id === 'kf').team_b_id === 'r2');
+  const k2 = await match(page, 'k2');
+  assert.deepStrictEqual([k2.score_a, k2.score_b, k2.winner_id, k2.elo_applied, k2.incident], [0, 0, 'r2', false, { type: 'withdrawn', team_id: 'r1' }]);
+  await openTour(page, 'bracket');
+  assert.match(await page.innerText('.mcard[data-id="k2"]'), /Rút lui/);
+}, { data: setup(knockout) });
+
+check('tạo vòng loại bỏ qua đội rút lui; chia lại phải hoàn tác rút lui trước', async (page) => {
+  await openTour(page, 'bracket');
+  await page.evaluate(() => resetBracket('e1'));
+  await page.waitForFunction(() => /hoàn tác rút lui/i.test(document.body.innerText));
+  await page.evaluate(() => generateKnockout('e1'));
+  await page.waitForFunction(() => window.__store.events[0].knockout_generated);
+  const ko = (await store(page)).matches.filter((m) => m.round_type !== 'group');
+  assert.ok(ko.length && !JSON.stringify(ko).includes('"r0"'), 'đội rút không vào vòng loại');
+}, { data: setup((d) => { d.matches.forEach((m) => Object.assign(m, { status: 'completed', score_a: 11, score_b: 5, winner_id: m.team_a_id })); d.events[0].withdrawn = { r0: 'withdrawn' }; }) });
 
 (async () => {
   let failed = 0;

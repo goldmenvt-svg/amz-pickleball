@@ -11,6 +11,31 @@ const check = (name, fn) => {
 const g = (a, b) => ({ a, b });
 const sheet = (games, extra) => Object.assign({ code: 'c', match_id: 'm', team_a_id: 'ta', team_b_id: 'tb', target: 11, win_by_two: true, games, referee: 'Trọng tài mẫu', signature: null, status: 'new' }, extra);
 
+const incident = (games, type, team, best_of, extra) => r.refSheetResult(sheet(games, Object.assign({ incident: { type, team, best_of } }, extra)));
+const brief = (x) => (x.ok ? [x.a, x.b, x.games.map((y) => y.a + '-' + y.b).join(' '), x.rated] : x.reason);
+
+check('bỏ giữa trận: giữ điểm đã có, đối thủ được đủ điểm thắng, game chưa đánh 11-0', () => {
+  assert.deepStrictEqual(brief(incident([g(8, 5)], 'retired', 'a', 1)), [8, 11, '8-11', true]);
+  assert.deepStrictEqual(brief(incident([g(11, 10)], 'retired', 'a', 1)), [11, 13, '11-13', true], 'phải cách 2 điểm');
+  assert.deepStrictEqual(brief(incident([g(10, 4)], 'retired', 'a', 1, { win_by_two: false })), [10, 11, '10-11', true]);
+  assert.deepStrictEqual(brief(incident([g(8, 5)], 'retired', 'a', 3)), [0, 2, '8-11 0-11', true]);
+  assert.deepStrictEqual(brief(incident([g(11, 7), g(3, 6)], 'retired', 'b', 3)), [2, 0, '11-7 11-6', true]);
+  assert.deepStrictEqual(brief(incident([g(11, 7), g(3, 6)], 'retired', 'a', 3)), [1, 2, '11-7 3-11 0-11', true]);
+  assert.deepStrictEqual(brief(incident([g(11, 7), g(6, 11)], 'retired', 'a', 3)), [1, 2, '11-7 6-11 0-11', true]);
+  assert.deepStrictEqual(brief(incident([], 'retired', 'b', 1, { target: 15 })), [15, 0, '15-0', false], 'chưa đánh điểm nào thì không tính Elo');
+});
+
+check('vắng mặt: 11-0, không tính Elo; phiếu sự cố vô lý bị từ chối', () => {
+  assert.deepStrictEqual(brief(incident([], 'no_show', 'a', 1)), [0, 11, '0-11', false]);
+  assert.deepStrictEqual(brief(incident([], 'no_show', 'b', 3, { target: 21 })), [2, 0, '21-0 21-0', false]);
+  assert.deepStrictEqual(brief(incident([g(0, 11)], 'no_show', 'a', 3)), [0, 2, '0-11 0-11', false], 'đã mất game 1 vì trễ');
+  for (const bad of [
+    incident([g(3, 5)], 'no_show', 'a', 1), incident([], 'khac', 'a', 1), incident([], 'retired', 'c', 1), incident([], 'retired', 'a', 2),
+    incident([g(11, 7)], 'retired', 'b', 1), incident([g(11, 7), g(11, 7)], 'retired', 'b', 3), incident([g(3, 2), g(11, 7)], 'retired', 'b', 3),
+    incident([g(-1, 2)], 'retired', 'a', 1), incident([g(15, 2)], 'retired', 'a', 3), incident([g(1, 1), g(1, 1), g(1, 1), g(1, 1)], 'retired', 'a', 3), incident(null, 'retired', 'a', 1),
+  ]) assert.strictEqual(brief(bad), 'invalid_sheet');
+});
+
 check('thắng game: chạm mốc và cách 2 điểm', () => {
   assert.strictEqual(r.refGameWinner(11, 9, 11, true), 'a');
   assert.strictEqual(r.refGameWinner(11, 10, 11, true), null);

@@ -8,7 +8,7 @@
     "test:admin-ui": "node scripts/admin-ui.test.js",
     "test:admin-tour": "node scripts/admin-tournament-ui.test.js",
     "test:referee": "node scripts/referee-ui.test.js && node scripts/admin-referee-ui.test.js",
-    "lint": "eslint scripts api middleware.js js/admin-draw-core.js js/admin-tournament.js js/admin-bracket.js js/admin-matches.js js/admin-qr.js js/admin-referee.js js/referee-core.js js/referee.js",
+    "lint": "eslint scripts api middleware.js js/admin-draw-core.js js/admin-tournament.js js/admin-bracket.js js/admin-matches.js js/admin-qr.js js/admin-incident.js js/admin-referee.js js/referee-core.js js/referee.js",
     "format:check": "prettier --check eslint.config.js"
   },
   "keywords": [],

@@ -1,7 +1,7 @@
 // "Lịch & điểm" and "Xếp hạng" tabs of the tournament page, and the "Nhập điểm" page for a whole tournament.
 // Courts and times save themselves one field at a time, so two people can plan at once without erasing each other.
 
-/* global document, setTimeout, clearTimeout, TourUI, tournaments, events, groups, matches, registrations, currentTournamentId:writable, _fsdb, _scoreDrafts, esc, toast, showToastError,
+/* global withdrawnTeams, incidentText, document, setTimeout, clearTimeout, TourUI, tournaments, events, groups, matches, registrations, currentTournamentId:writable, _fsdb, _scoreDrafts, esc, toast, showToastError,
    getTeamName, waitingTeamLabel, roundLabelVi, formatDateDMY, eventsOfTournament, activeTournament, eventWaitingForKnockout, findScheduleConflicts, reloadAfterRemoteChange,
    scoreSideHTML, rememberScoreDraft, submitScore, matchHit, foundText, groupTableHTML, knockoutHTML, focusSelectors, restoreFocus, refreshTournamentPage,
    showLoading, planSchedule, minutesOf, timeOfMinutes, getEventSettings, advancingRanks, matchState, MATCH_STATE_LABELS, matchSections, matchGames, refGamesText, filterMatches, sortByTime, timeInputMode, scheduledTime, eventPodium */
@@ -50,7 +50,7 @@ var MatchesUI = {
     if (!list.length) return noBracketHTML('Chưa có trận nào nên chưa có xếp hạng.');
     var settings = getEventSettings(ev);
     var evGroups = groups.filter(function(g) { return g.event_id === ev.id; }).sort(function(a, b) { return a.group_order - b.group_order; });
-    var podium = eventPodium(settings, list, evGroups);
+    var podium = eventPodium(settings, list, evGroups, withdrawnTeams(ev.id));
     return '<section class="card tour-block"><h2>Hạng chung cuộc</h2>' + (podium.length
       ? '<ol class="podium" role="list">' + podium.map(function(p) {
         return '<li class="podium-' + p.rank + '"><span class="podium-rank">Hạng ' + p.rank + '</span> <strong>' + esc(getTeamName(p.teamId)) + '</strong></li>';
@@ -150,7 +150,7 @@ function matchRowHTML(match, options) {
 // Points of each game and the referee's sheet, when the match has them.
 function resultNoteHTML(match) {
   var games = matchGames(match), sheet = match.score_sheet_id;
-  return games.length || sheet ? '<div class="mrow-games">' + (games.length ? '<span>Các game: ' + esc(refGamesText(games)) + '</span>' : '') +
+  return games.length || sheet || match.incident ? '<div class="mrow-games">' + (match.incident ? '<span>' + esc(incidentText(match.incident)) + '</span>' : '') + (games.length ? '<span>Các game: ' + esc(refGamesText(games)) + '</span>' : '') +
     (sheet ? '<button type="button" class="btn btn-outline" data-action="ref-sheet" data-id="' + esc(match.id) + '">Phiếu điểm</button>' : '') + '</div>' : '';
 }
 

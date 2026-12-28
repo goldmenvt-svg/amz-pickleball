@@ -338,10 +338,13 @@ function matchPoints(match) {
   return matchGames(match).reduce(function(sum, g) { return { a: sum.a + g.a, b: sum.b + g.b }; }, matchGames(match).length ? { a: 0, b: 0 } : { a: match.score_a || 0, b: match.score_b || 0 });
 }
 
-function calcGroupStandings(regs, gMatches) {
+// `out`: {team id: reason} for teams that withdrew, retired or were forfeited. Rule 15.B.4.a: none of their results count
+// for anybody, and they rank last.
+function calcGroupStandings(regs, gMatches, out) {
+  out = out || {};
   var map = {};
   (regs || []).forEach(function(r) { map[r.id] = { regId: r.id, wins: 0, losses: 0, ptsFor: 0, ptsAgainst: 0 }; });
-  var done = (gMatches || []).filter(function(m) { return m.status === 'completed'; });
+  var done = (gMatches || []).filter(function(m) { return m.status === 'completed' && !out[m.team_a_id] && !out[m.team_b_id]; });
   done.forEach(function(m) {
     var points = matchPoints(m);
     if (map[m.team_a_id]) {
@@ -356,23 +359,56 @@ function calcGroupStandings(regs, gMatches) {
     }
   });
   var rows = Object.keys(map).map(function(k) { return map[k]; });
-  var tiedCount = {};
-  rows.forEach(function(r) { tiedCount[r.wins] = (tiedCount[r.wins] || 0) + 1; });
-  function headToHead(a, b) {
-    var m = done.filter(function(x) {
-      return (x.team_a_id === a.regId && x.team_b_id === b.regId) || (x.team_a_id === b.regId && x.team_b_id === a.regId);
-    })[0];
-    if (!m) return 0;
-    return m.winner_id === a.regId ? -1 : m.winner_id === b.regId ? 1 : 0;
-  }
-  return rows.sort(function(a, b) {
-    if (b.wins !== a.wins) return b.wins - a.wins;
-    if (tiedCount[a.wins] === 2) { var h = headToHead(a, b); if (h !== 0) return h; }
-    var d = (b.ptsFor - b.ptsAgainst) - (a.ptsFor - a.ptsAgainst);
-    if (d !== 0) return d;
-    if (b.ptsFor !== a.ptsFor) return b.ptsFor - a.ptsFor;
-    return String(a.regId).localeCompare(String(b.regId));
+  rows.forEach(function(r) { if (out[r.regId]) r.out = out[r.regId]; });
+  var playing = rows.filter(function(r) { return !r.out; });
+  return rankTied(playing, done, playing).concat(rows.filter(function(r) { return r.out; }));
+}
+
+// Wins and point difference of one team against the given opponents only.
+function recordAgainst(id, opponents, done) {
+  var total = { wins: 0, diff: 0 };
+  done.forEach(function(m) {
+    var side = m.team_a_id === id ? 'a' : m.team_b_id === id ? 'b' : '';
+    if (!side || opponents.indexOf(side === 'a' ? m.team_b_id : m.team_a_id) < 0) return;
+    var points = matchPoints(m);
+    total.diff += side === 'a' ? points.a - points.b : points.b - points.a;
+    if (m.winner_id === id) total.wins++;
   });
+  return total;
+}
+
+// Matches won, then the tie-breakers of rule 15.B.4 in order. The first one that splits the tied teams ranks them; teams it
+// leaves level start again among themselves.
+function rankTied(tied, done, all) {
+  if (tied.length < 2) return tied;
+  var ids = tied.map(function(r) { return r.regId; });
+  var above = all.map(function(r) { return r.wins; }).filter(function(w) { return w > tied[0].wins; });
+  var next = all.filter(function(r) { return r.wins === Math.min.apply(null, above); }).map(function(r) { return r.regId; });
+  var measures = [
+    function(r) { return r.wins; },
+    function(r) { return recordAgainst(r.regId, ids, done).wins; },
+    function(r) { return r.ptsFor - r.ptsAgainst; },
+    function(r) { return recordAgainst(r.regId, ids, done).diff; },
+    function(r) { return recordAgainst(r.regId, next, done).diff; },
+    function(r) { return r.ptsFor; }
+  ];
+  for (var i = 0; i < measures.length; i++) {
+    var values = tied.map(measures[i]), levels = values.filter(function(v, k) { return values.indexOf(v) === k; }).sort(function(a, b) { return b - a; });
+    if (levels.length > 1) return levels.reduce(function(list, v) { return list.concat(rankTied(tied.filter(function(r, k) { return values[k] === v; }), done, all)); }, []);
+  }
+  return tied.slice().sort(function(a, b) { return String(a.regId).localeCompare(String(b.regId)); });
+}
+
+// What has to happen when a team leaves: its open group matches are cancelled, or its next knockout opponent goes through.
+function planWithdrawal(evMatches, teamId) {
+  var mine = evMatches.filter(function(m) { return m.team_a_id === teamId || m.team_b_id === teamId; });
+  var open = mine.filter(function(m) { return matchState(m) !== 'done'; }), played = mine.length - open.length;
+  var kind = !mine.length ? 'none' : !evMatches.some(function(m) { return m.round_type !== 'group'; }) ? 'group' : null;
+  if (!kind) {
+    open = open.filter(function(m) { return m.round_type !== 'group'; }).slice(0, 1);
+    kind = !open.length ? 'none' : matchState(open[0]) === 'ready' ? 'knockout' : 'waiting';
+  }
+  return { kind: kind, open: open, played: played };
 }
 
 // ---- Formats ----
@@ -1544,7 +1580,7 @@ function scheduledTime(mode, value) {
   return mode.type === 'time' ? mode.date + 'T' + value : value;
 }
 
-function eventPodium(settings, matches, groups) {
+function eventPodium(settings, matches, groups, out) {
   var list = matches || [];
   var teamIds = [];
   var finalMatch;
@@ -1565,7 +1601,7 @@ function eventPodium(settings, matches, groups) {
     });
     return calcGroupStandings(teamIds.map(function(id) {
       return { id: id };
-    }), list).slice(0, 3).map(function(row, index) {
+    }), list, out).filter(function(row) { return !row.out; }).slice(0, 3).map(function(row, index) {
       return { rank: index + 1, teamId: row.regId };
     });
   }

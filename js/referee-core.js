@@ -32,6 +32,7 @@ function refNextStep(games, target, byTwo) {
 
 // Works the result out from the games: totals sent by a phone are never trusted.
 function refSheetResult(sheet) {
+  if (sheet && sheet.incident) return refIncidentResult(sheet);
   if (!sheet || REF_TARGETS.indexOf(sheet.target) < 0 || typeof sheet.win_by_two !== 'boolean' || !Array.isArray(sheet.games) ||
       !sheet.games.length || sheet.games.length > 3 ||
       !sheet.games.every(function(g) { return refGameValid(g, sheet.target, sheet.win_by_two); })) return { ok: false, reason: 'invalid_sheet' };
@@ -40,6 +41,37 @@ function refSheetResult(sheet) {
   var next = refNextStep(games, sheet.target, sheet.win_by_two);
   if (!next.canSave) return { ok: false, reason: 'invalid_sheet' };
   return games.length === 1 ? { ok: true, a: games[0].a, b: games[0].b, games: games } : { ok: true, a: next.wins.a, b: next.wins.b, games: games };
+}
+
+// A match that a team could not finish (rule 23.A.4) or never came to (22.G): points already played stand, the opponent gets
+// the points still needed, and games not played but needed count 11-0. `rated` is false when nothing was really played.
+function refIncidentResult(sheet) {
+  var bad = { ok: false, reason: 'invalid_sheet' }, incident = sheet.incident, lose = incident.team, win = lose === 'a' ? 'b' : 'a';
+  if (['retired', 'no_show'].indexOf(incident.type) < 0 || ['a', 'b'].indexOf(lose) < 0 || [1, 3].indexOf(incident.best_of) < 0 ||
+      REF_TARGETS.indexOf(sheet.target) < 0 || typeof sheet.win_by_two !== 'boolean' || !Array.isArray(sheet.games) || sheet.games.length > incident.best_of) return bad;
+  var need = incident.best_of === 3 ? 2 : 1, wins = { a: 0, b: 0 }, games = [], open = false, played = false;
+  for (var i = 0; i < sheet.games.length; i++) {
+    var g = sheet.games[i];
+    if (open || !g || ![g.a, g.b].every(function(n) { return Number.isInteger(n) && n >= 0 && n <= 99; })) return bad;
+    if (incident.type === 'no_show' && g[lose]) return bad;
+    var score = { a: g.a, b: g.b };
+    if (!refGameWinner(g.a, g.b, sheet.target, sheet.win_by_two)) {
+      open = true;
+      score[win] = sheet.win_by_two ? Math.max(sheet.target, score[lose] + 2) : sheet.target;
+    } else if (!refGameValid(g, sheet.target, sheet.win_by_two)) return bad;
+    played = played || g.a + g.b > 0;
+    wins[score.a > score.b ? 'a' : 'b']++;
+    games.push(score);
+    if (!open && (wins.a === need || wins.b === need)) return bad;
+  }
+  while (wins[win] < need) {
+    var blank = { a: 0, b: 0 };
+    blank[win] = sheet.target;
+    wins[win]++;
+    games.push(blank);
+  }
+  var one = games.length === 1 && need === 1;
+  return { ok: true, a: one ? games[0].a : wins.a, b: one ? games[0].b : wins.b, games: games, rated: played && incident.type === 'retired', incident: { type: incident.type, team: lose } };
 }
 
 // Teams change ends once in games 1 and 3 (gameIndex 0 and 2).

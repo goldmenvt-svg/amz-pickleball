@@ -1,7 +1,7 @@
 // Tournament page of admin.html: tournament cards, the 3-step "create" dialog and the "Đội" tab.
 // The "Sơ đồ" tab lives in admin-bracket.js, "Lịch & điểm" and "Xếp hạng" in admin-matches.js. Data and saving helpers are globals of admin.html.
 
-/* global window, document, sessionStorage, setTimeout, confirm, firebase, _fsdb, _contactsAvailable, players, tournaments, events, registrations, groups, matches, webRegistrations,
+/* global withdrawnTeams, INCIDENT_LABELS, window, document, sessionStorage, setTimeout, confirm, firebase, _fsdb, _contactsAvailable, players, tournaments, events, registrations, groups, matches, webRegistrations,
    currentTournamentId:writable, currentEventId:writable, _bracketEventId:writable, esc, toast, showToastError, showLoading, showPage, goPage, openModal, closeModal, getOpenModal, loadAll,
    getTeamName, isDoublesEvent, eventTypeName, tournamentStatusName, tournamentStatusClass, statusLabel, formatDateDMY, syncDateDmyDisplay, eventsOfTournament, newDocId,
    openTournamentModal, deleteTournament, openEventModal, deleteEvent, approveWebReg, rejectWebReg, webRegPhotoHtml, webRegGender, confirmPayment, checkinReg, rejectReg2, deleteReg2, openReg2Modal,
@@ -247,7 +247,7 @@ function matchCardHTML(match, isHit, cell) {
   var ready = state === 'ready';
   return '<' + (ready ? 'button type="button" data-action="score"' : 'div') + ' class="mcard ' + state + (isHit ? ' is-hit' : '') + '" data-id="' + esc(match.id) + '"' + (ready ? '' : ' tabindex="-1"') + '>' +
     (ready ? '<span class="visually-hidden">Nhập điểm trận: </span>' : '') +
-    '<span class="mcard-top"><span>' + esc(cell ? [cell.code, info].filter(Boolean).join(' · ') : info || 'Chưa xếp lịch') + '</span><span class="mcard-state">' + MATCH_STATE_LABELS[state] + '</span></span>' +
+    '<span class="mcard-top"><span>' + esc(cell ? [cell.code, info].filter(Boolean).join(' · ') : info || 'Chưa xếp lịch') + '</span><span class="mcard-state">' + (match.incident ? INCIDENT_LABELS[match.incident.type] : MATCH_STATE_LABELS[state]) + '</span></span>' +
     side(match.team_a_id, match.score_a, cell && cell.fromA) + side(match.team_b_id, match.score_b, cell && cell.fromB) + '</' + (ready ? 'button' : 'div') + '>';
 }
 
@@ -275,16 +275,17 @@ function teamsTabHTML(ev) {
   if (!regs.length) return html + '<div class="empty-state"><p>Chưa có đội nào. Bấm "Thêm đội" để bắt đầu.</p></div></div></section>';
   html += '<table class="table-cards"><thead><tr><th>Đội</th><th>Hạt giống</th><th>Thanh toán</th><th>Trạng thái</th><th>Check-in</th><th><span class="visually-hidden">Việc khác</span></th></tr></thead><tbody>';
   regs.forEach(function(r) {
-    var id = esc(r.id), name = getTeamName(r.id), active = r.status !== 'rejected';
+    var id = esc(r.id), name = getTeamName(r.id), active = r.status !== 'rejected', out = withdrawnTeams(ev.id)[r.id];
     var error = TourUI.seedErrors[r.id];
     function button(action, label) { return '<button type="button" class="btn btn-outline btn-sm" data-action="' + action + '" data-id="' + id + '" aria-label="' + esc(label + ' ' + name) + '">' + label + '</button>'; }
     html += '<tr data-id="' + id + '" tabindex="-1"><td data-label="Đội"><div class="team-name"><strong>' + esc(name) + '</strong>' + (doubles && !r.player_2_id && active ? ' <span class="badge badge-orange">Chờ ghép cặp</span>' : '') + '</div></td>' +
       '<td data-label="Hạt giống"><div>' + (active ? '<input class="form-input seed-input keep" type="number" inputmode="numeric" min="1" id="seed-' + id + '" data-seed="' + id + '" value="' + esc(r.seed_number || '') + '" placeholder="–" aria-label="Hạt giống của ' + esc(name) + '"' +
         (error ? ' aria-invalid="true" aria-describedby="seed-err-' + id + '"' : '') + '><div class="field-error" id="seed-err-' + id + '">' + esc(error || '') + '</div>' : '–') + '</div></td>' +
       '<td data-label="Thanh toán">' + (r.payment_status === 'paid' ? '<span class="badge badge-green">Đã thanh toán</span>' : active ? button('reg-pay', 'Đã nhận tiền') : '–') + '</td>' +
-      '<td data-label="Trạng thái"><span class="badge ' + (r.status === 'confirmed' ? 'badge-green' : active ? 'badge-orange' : 'badge-red') + '">' + esc(statusLabel(r.status)) + '</span></td>' +
+      '<td data-label="Trạng thái"><span class="badge ' + (r.status === 'confirmed' ? 'badge-green' : active ? 'badge-orange' : 'badge-red') + '">' + esc(statusLabel(r.status)) + '</span>' + (out ? ' <span class="badge badge-red">' + INCIDENT_LABELS[out] + '</span>' : '') + '</td>' +
       '<td data-label="Check-in">' + (r.checkin_status === 'checked_in' ? '<span class="badge badge-green">Đã đến</span>' : active ? button('reg-checkin', 'Check-in') : '–') + '</td>' +
-      '<td data-label="Việc khác"><details class="team-more"><summary class="btn btn-outline btn-sm" aria-label="' + esc('Thêm việc cho ' + name) + '">Thêm</summary><div>' + button('reg-edit', 'Sửa') + (active ? button('reg-reject', 'Từ chối') : '') + button('reg-delete', 'Xóa') + '</div></details></td></tr>';
+      '<td data-label="Việc khác"><details class="team-more"><summary class="btn btn-outline btn-sm" aria-label="' + esc('Thêm việc cho ' + name) + '">Thêm</summary><div>' + button('reg-edit', 'Sửa') +
+        (!TourUI.hasBracket(ev.id) || (out && ev.knockout_generated) ? '' : out ? button('team-return', 'Hoàn tác rút lui') : button('team-withdraw', 'Đội rút lui')) + (active ? button('reg-reject', 'Từ chối') : '') + button('reg-delete', 'Xóa') + '</div></details></td></tr>';
   });
   return html + '</tbody></table></div></section>';
 }

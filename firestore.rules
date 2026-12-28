@@ -80,17 +80,35 @@ service cloud.firestore {
           && g.tw_a in [0, 1, 2] && g.tw_b in [0, 1, 2];
     }
 
+    // Sự cố: đội không đánh tiếp được hoặc vắng mặt. Phiếu loại này luôn chờ admin duyệt.
+    function isValidIncident(i) {
+      return i is map && i.keys().hasOnly(['type','team','best_of'])
+          && i.type in ['retired', 'no_show'] && i.team in ['a', 'b'] && i.best_of in [1, 3];
+    }
+
+    function isValidMedical(m) {
+      return m is list && m.size() >= 1 && m.size() <= 4
+          && isShortName(m[0])
+          && (m.size() < 2 || isShortName(m[1]))
+          && (m.size() < 3 || isShortName(m[2]))
+          && (m.size() < 4 || isShortName(m[3]));
+    }
+    function isShortName(n) { return n is string && n.size() <= 100; }
+
     function isValidScoreSheet() {
       let d = request.resource.data;
       return d.keys().hasOnly([
                'code','match_id','team_a_id','team_b_id','target','win_by_two','games',
-               'referee','signature','status','created_at'
+               'referee','signature','status','created_at','incident','medical'
              ])
+          && (!('incident' in d) || isValidIncident(d.incident))
+          && (!('medical' in d) || isValidMedical(d.medical))
           && d.status == 'new'
           && d.target in [11, 15, 21]
           && d.win_by_two is bool
-          && d.games is list && d.games.size() >= 1 && d.games.size() <= 3
-          && isValidGame(d.games[0])
+          && d.games is list && d.games.size() <= 3
+          && (d.games.size() >= 1 || 'incident' in d)
+          && (d.games.size() < 1 || isValidGame(d.games[0]))
           && (d.games.size() < 2 || isValidGame(d.games[1]))
           && (d.games.size() < 3 || isValidGame(d.games[2]))
           && d.referee is string && d.referee.size() > 0 && d.referee.size() <= 60

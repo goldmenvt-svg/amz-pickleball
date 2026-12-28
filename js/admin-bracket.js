@@ -1,7 +1,7 @@
 // "Sơ đồ" tab of the tournament page: draw, swap teams, confirm, then the saved groups and knockout tree.
 // Drafts stay in memory until confirmed. Data and saving helpers are globals of admin.html.
 
-/* global document, confirm, _fsdb, loadAll, players, registrations, readPlayerFile, getPlayerNameById, pairMemberResolver, parseGroupList, matchGroupList, TourUI, groups:writable, matches:writable, events, esc, toast, showToastError, showLoading, openModal, closeModal, getOpenModal, refreshTournamentPage, matchCardHTML,
+/* global withdrawnTeams, INCIDENT_LABELS, document, confirm, _fsdb, loadAll, players, registrations, readPlayerFile, getPlayerNameById, pairMemberResolver, parseGroupList, matchGroupList, TourUI, groups:writable, matches:writable, events, esc, toast, showToastError, showLoading, openModal, closeModal, getOpenModal, refreshTournamentPage, matchCardHTML,
    getTeamName, getTeamElo, getTeamClubs, getConfirmedTeamsForDraw, isDoublesEvent, roundLabelVi, drawEntriesKey, bracketRevision, newDocId, savedDoc, commitDraw, reloadAfterRemoteChange,
    generateKnockout, resetBracket, submitScore, scoreSideHTML, rememberScoreDraft, showSaveLabel, _scoreDrafts,
    getEventSettings, MAX_GROUPS, suggestGroupCount, validateGroupCount, validateDraw, countDrawMatches, groupSizes, groupSizesText, advancingRanks, newDrawSeed, planDraw, listClubConflicts, previewGroupKnockout,
@@ -435,15 +435,15 @@ function groupTableHTML(group, evMatches, advancing, showElo) {
   var ids = groupTeamIds(group, evMatches);
   var started = list.some(function(m) { return matchState(m) === 'done'; });
   return '<table class="group-table"><thead><tr><th>Hạng</th><th>Đội</th><th><abbr title="Thắng – Thua">T–B</abbr></th><th>Hiệu số</th>' + (showElo ? '<th>Phong độ TB</th>' : '') + '</tr></thead><tbody>' +
-    calcGroupStandings(ids.map(function(id) { return { id: id }; }), list).map(function(s, i) {
-      var goes = started && advancing.indexOf(i + 1) >= 0, diff = s.ptsFor - s.ptsAgainst;
-      return '<tr data-id="' + esc(s.regId) + '"' + (goes ? ' class="advancing"' : '') + '><td>' + (i + 1) + '</td><td>' + esc(getTeamName(s.regId)) + (goes ? ' <span class="badge badge-green">Đi tiếp</span>' : '') + '</td><td>' + s.wins + '–' + s.losses + '</td><td>' + (diff > 0 ? '+' : '') + diff + '</td>' +
+    calcGroupStandings(ids.map(function(id) { return { id: id }; }), list, withdrawnTeams(group.event_id)).map(function(s, i) {
+      var goes = started && !s.out && advancing.indexOf(i + 1) >= 0, diff = s.ptsFor - s.ptsAgainst;
+      return '<tr data-id="' + esc(s.regId) + '"' + (goes ? ' class="advancing"' : '') + '><td>' + (s.out ? '–' : i + 1) + '</td><td>' + esc(getTeamName(s.regId)) + (goes ? ' <span class="badge badge-green">Đi tiếp</span>' : '') + (s.out ? ' <span class="badge badge-red">' + INCIDENT_LABELS[s.out] + '</span>' : '') + '</td><td>' + (s.out ? '–' : s.wins + '–' + s.losses) + '</td><td>' + (s.out ? '–' : (diff > 0 ? '+' : '') + diff) + '</td>' +
         (showElo ? '<td>' + getTeamElo(s.regId) + '</td>' : '') + '</tr>';
     }).join('') + '</tbody></table>' + (mixedGames(list) ? '<p class="tour-meta">Bảng này có trận 1 game và trận nhiều game nên hiệu số giữa các đội không còn ngang nhau. Nên đánh cùng một kiểu trong một bảng.</p>' : '');
 }
 
 function mixedGames(list) {
-  var done = list.filter(function(m) { return matchState(m) === 'done'; }), long = done.filter(function(m) { return matchGames(m).length; });
+  var done = list.filter(function(m) { return matchState(m) === 'done' && !m.incident; }), long = done.filter(function(m) { return matchGames(m).length; });
   return long.length > 0 && long.length < done.length;
 }
 
