@@ -92,7 +92,7 @@ const publicPage = async (admin, doc) => {
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
     if (url.hostname === 'firestore.googleapis.com') return doc.now ? route.fulfill({ json: { fields: core.refToFirestore(doc.now).mapValue.fields } }) : route.fulfill({ status: 404, json: {} });
-    if (url.hostname !== 'amz.test' || !/^\/(so-do\.html|js\/(public-draw|referee-core)\.js)$/.test(url.pathname)) return route.abort();
+    if (url.hostname !== 'amz.test' || !/^\/(so-do\.html|js\/(public-draw|public-honor|honor-card|referee-core)\.js)$/.test(url.pathname)) return route.abort();
     return route.fulfill({ contentType: (url.pathname.endsWith('.js') ? 'text/javascript' : 'text/html') + '; charset=utf-8', body: fs.readFileSync(path.join(__dirname, '..', url.pathname), 'utf8') });
   });
   await page.goto('http://amz.test/so-do.html#t1');

@@ -60,14 +60,53 @@
   .cells { flex: 1; display: flex; flex-direction: column; margin-top: 8px; }
   .cell { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 6px 0; }
   .bye { padding: 12px 14px; border: 2px dashed #b9c9d8; border-radius: 16px; }
+  [hidden], .choice[hidden] { display: none; }
+  .honors { margin-top: 20px; padding: 20px 16px; border-radius: 20px; background: #000c2c; color: #fff; }
+  .honors h2 { margin: 0 0 4px; font-size: 26px; }
+  .podium { display: grid; gap: 12px; margin-top: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+  .honor { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 16px; }
+  .honor h3 { font-size: 22px; font-weight: 800; }
+  .honor p { font-size: 15px; }
+  .honor button { width: 100%; text-align: left; background: #fff; }
+  .rank-1 { background: linear-gradient(135deg, #ffe27a, #e9a814); color: #2b1a00; }
+  .rank-2 { background: linear-gradient(135deg, #1d62d8, #06389c); }
+  .rank-3 { background: linear-gradient(135deg, #8a3d1a, #4a1a0a); }
+  dialog { width: min(980px, 100%); max-width: 100%; max-height: 100dvh; margin: auto; padding: 14px 16px 24px; border: 0; background: #fff; color: var(--ink); overflow-y: auto; }
+  dialog::backdrop { background: rgba(0, 8, 28, 0.86); }
+  #card-close { display: block; margin: 0 0 12px auto; }
+  .card-view { position: sticky; top: -14px; z-index: 1; display: grid; place-items: center; align-content: center; min-height: 200px; padding: 8px 0; background: #fff; }
+  .card-view img { max-width: 100%; max-height: 46dvh; border-radius: 12px; }
+  .card-view img:not([src]) { display: none; }
+  .card-tools { display: grid; gap: 12px; margin-top: 14px; align-content: start; }
+  .card-tools p { font-size: 14px; color: var(--muted); }
+  .choice, .card-end { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choice button, .card-end button { flex: 1 1 auto; }
+  .card-end button { min-height: 54px; background: var(--ball); font-size: 17px; }
+  button:disabled { opacity: 0.55; cursor: default; }
+  .photo-pick { position: relative; }
+  .photo-pick input { position: absolute; width: 1px; min-height: 0; height: 1px; padding: 0; opacity: 0; }
+  .photo-pick label { display: flex; align-items: center; justify-content: center; min-height: 50px; margin: 0 0 4px; border: 2px dashed var(--court); border-radius: 16px; color: var(--court); cursor: pointer; }
+  .photo-pick input:focus-visible + label { outline: 3px solid var(--ink); outline-offset: 2px; }
+  #card-adjust { display: grid; gap: 6px; }
+  #card-adjust[hidden] { display: none; }
+  #card-adjust label { display: grid; grid-template-columns: 96px 1fr; align-items: center; margin: 0; }
+  #card-adjust input { min-height: 44px; padding: 0; border: 0; accent-color: var(--court); }
+  @media (min-width: 768px) {
+    dialog { padding: 20px 24px 28px; border-radius: 20px; }
+    dialog[open] { display: grid; grid-template-columns: 1fr 340px; gap: 0 24px; }
+    #card-close { grid-column: 1 / -1; }
+    .card-view { top: 0; align-self: start; padding: 0; }
+    .card-view img { max-height: 76dvh; }
+    .card-tools { margin-top: 0; }
+  }
 </style>
 </head>
 <body>
 <header><div>
   <h1 id="name" tabindex="-1">Sơ đồ thi đấu</h1>
   <p id="info"></p>
-  <label for="find">Tìm trận của bạn</label>
-  <input type="search" id="find" autocomplete="off" placeholder="Gõ tên VĐV, không cần dấu">
+  <div id="search"><label for="find">Tìm trận của bạn</label>
+  <input type="search" id="find" autocomplete="off" placeholder="Gõ tên VĐV, không cần dấu"></div>
 </div></header>
 <main>
   <p id="status" role="status" class="note">Đang tải…</p>
@@ -75,7 +114,27 @@
   <div class="foot"><button type="button" id="again">Tải lại</button><span id="when" class="muted"></span></div>
   <noscript><p class="note">Hãy bật JavaScript để xem sơ đồ.</p></noscript>
 </main>
+<dialog id="card-dialog" aria-label="Ảnh vinh danh">
+  <button type="button" id="card-close">Đóng</button>
+  <div class="card-view"><img id="card-picture" alt=""><p id="card-note" role="status"></p></div>
+  <div class="card-tools">
+    <div id="card-who" class="choice" role="group" aria-label="Ảnh của ai"></div>
+    <div id="card-size" class="choice" role="group" aria-label="Cỡ ảnh"><button type="button" data-value="post">Bài đăng</button><button type="button" data-value="story">Story</button></div>
+    <div class="photo-pick"><input type="file" id="card-photo" accept="image/*"><label for="card-photo">Ghép ảnh của bạn</label><p>Ảnh chỉ dùng trên điện thoại này, không gửi đi đâu.</p></div>
+    <div id="card-adjust" hidden>
+      <label>Phóng to<input type="range" id="card-zoom" min="100" max="300" value="100"></label>
+      <label>Trái, phải<input type="range" id="card-x" min="0" max="100" value="50"></label>
+      <label>Lên, xuống<input type="range" id="card-y" min="0" max="100" value="30"></label>
+      <button type="button" id="card-plain">Bỏ ảnh của tôi</button>
+    </div>
+    <button type="button" id="card-slogan">Đổi câu slogan</button>
+    <div class="card-end"><button type="button" id="card-share">Chia sẻ</button><button type="button" id="card-save">Tải ảnh</button></div>
+    <p>Không tải được? Hãy nhấn giữ vào ảnh rồi chọn lưu, hoặc mở trang này bằng Chrome hay Safari.</p>
+  </div>
+</dialog>
 <script src="/js/referee-core.js"></script>
+<script src="/js/honor-card.js"></script>
+<script src="/js/public-honor.js"></script>
 <script src="/js/public-draw.js"></script>
 </body>
 </html>

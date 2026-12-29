@@ -54,7 +54,7 @@ var MatchesUI = {
     return '<section class="card tour-block"><h2>Hạng chung cuộc</h2>' + (podium.length
       ? '<ol class="podium" role="list">' + podium.map(function(p) {
         return '<li class="podium-' + p.rank + '"><span class="podium-rank">Hạng ' + p.rank + '</span> <strong>' + esc(getTeamName(p.teamId)) + '</strong></li>';
-      }).join('') + '</ol>'
+      }).join('') + '</ol><button type="button" class="btn btn-primary" data-action="honor-open">Xem ảnh vinh danh</button>'
       : '<p class="tour-meta">' + (settings.format === 'round_robin' ? 'Hạng chung cuộc hiện khi mọi trận đã xong.' : 'Hạng chung cuộc hiện khi chung kết xong.') + '</p>') + '</section>' + knockoutHTML(ev) +
       evGroups.map(function(g, gi) {
         return '<section class="card group-card"><h3>' + esc(g.name) + '</h3>' + groupRefereeHTML(g) + '<div class="table-scroll">' + groupTableHTML(g, list, advancingRanks(settings, gi, evGroups.length), true) + '</div></section>';

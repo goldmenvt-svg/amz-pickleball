@@ -1129,6 +1129,36 @@ check('round-robin podium waits for every match and ranks teams from matches', f
   ]);
 });
 
+// ---- Honours ----
+const koMatch = (round, a, b, sa, sb, more) => Object.assign({ round_type: round, team_a_id: a, team_b_id: b, score_a: sa, score_b: sb, winner_id: sa > sb ? a : b, status: 'completed' }, more);
+const koList = () => [koMatch('group', 'a', 'c', 11, 4), koMatch('group', 'b', 'a', 11, 9), koMatch('semifinal', 'a', 'd', 11, 6), koMatch('semifinal', 'b', 'c', 11, 8), koMatch('final', 'b', 'a', 7, 11)];
+
+check('hai đội thua bán kết đồng hạng ba khi giải không có trận tranh hạng ba', () => {
+  const ko = { format: 'knockout' };
+  deq(h.eventPodium(ko, koList(), []).map((p) => p.rank + p.teamId), ['1a', '2b', '3d', '3c']);
+  deq(h.eventPodium(ko, koList().concat({ round_type: 'third_place', status: 'scheduled', team_a_id: 'c', team_b_id: 'd' }), []).map((p) => p.rank + p.teamId), ['1a', '2b'], 'còn trận tranh hạng ba thì chờ');
+  deq(h.eventPodium(ko, koList().concat(koMatch('third_place', 'c', 'd', 5, 11)), []).map((p) => p.rank + p.teamId), ['1a', '2b', '3d']);
+  deq(h.eventPodium(ko, [koMatch('semifinal', 'b', 'c', 11, 8), koMatch('final', 'a', 'b', 11, 2)], []).map((p) => p.rank + p.teamId), ['1a', '2b', '3c'], 'ba đội: chỉ một bán kết');
+});
+
+check('thành tích vinh danh tính từ kết quả thật', () => {
+  const ko = { format: 'knockout' }, facts = (list, set = ko) => h.eventHonors(set, list, []).teams.map((t) => t.fact);
+  const all = h.eventHonors(ko, koList(), []);
+  assert.strictEqual(all.joint, true);
+  deq(facts(koList()), ['Thắng chung kết 11–7, thắng 3 trên 4 trận', 'Vào chung kết, thắng 2 trên 3 trận', 'Vào bán kết', 'Vào bán kết']);
+  assert.strictEqual(facts([koMatch('semifinal', 'a', 'd', 11, 6), koMatch('final', 'a', 'b', 2, 1)])[0], 'Thắng chung kết 2–1, toàn thắng 2 trận');
+  assert.strictEqual(facts([koMatch('semifinal', 'a', 'd', 11, 6), koMatch('final', 'a', 'b', 11, 0, { incident: { type: 'retired', team_id: 'b' } })])[0], 'Vô địch, toàn thắng 2 trận', 'đối thủ bỏ cuộc thì không khoe tỷ số');
+  assert.strictEqual(facts(koList().concat(koMatch('third_place', 'c', 'd', 5, 11)))[2], 'Thắng trận tranh hạng ba 11–5, thắng 1 trên 2 trận');
+  const rr = [koMatch('group', 'a', 'b', 11, 9), koMatch('group', 'b', 'c', 11, 2), koMatch('group', 'c', 'a', 3, 11)];
+  deq(facts(rr, { format: 'round_robin' }), ['Toàn thắng 2 trận', 'Thắng 1 trên 2 trận', 'Lên bục sau 2 trận']);
+  assert.strictEqual(h.eventHonors(ko, [], []), null);
+});
+
+check('trận bị hủy do rút lui không tính vào thành tích', () => {
+  const gone = { round_type: 'group', team_a_id: 'a', team_b_id: 'x', score_a: 0, score_b: 0, winner_id: null, status: 'completed', incident: { type: 'withdrawn', team_id: 'x' } };
+  assert.strictEqual(h.eventHonors({ format: 'knockout' }, koList().concat(gone), []).teams[0].fact, 'Thắng chung kết 11–7, thắng 3 trên 4 trận');
+});
+
 check('round-robin podium reuses standings tie-breaks and returns at most three', function() {
   var matches = [
     { team_a_id: 'a', team_b_id: 'b', score_a: 11, score_b: 9,

@@ -1,17 +1,22 @@
 // Public bracket page (so-do.html): groups, schedule and results of one published tournament, read only.
 
-/* global window, document, location, fetch, setInterval, AbortController, setTimeout, clearTimeout, refFromFirestore */
+/* global window, document, location, fetch, setInterval, AbortController, setTimeout, clearTimeout, refFromFirestore, PublicHonor */
 
 (function() {
   var API = 'https://firestore.googleapis.com/v1/projects/amz-pickleball/databases/(default)/documents/public_draws/';
   var EVERY = 60000; // every reader costs one database read each time
-  var id = location.hash.slice(1), data = null, eventId = '', loadedAt = 0, loading = false, opened = {};
+  var place = location.hash.slice(1).split('/'), id = place[0], data = null, eventId = place[1] || '', loadedAt = 0, loading = false, opened = {};
   function el(name) { return document.getElementById(name); }
   function esc(text) { return String(text).replace(/[&<>"']/g, function(c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   function plain(text) { return String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'); }
 
   function matchList() { return Object.keys(data.matches || {}).map(function(k) { return Object.assign({ id: k }, data.matches[k]); }).sort(inOrder); }
-  function eventList() { return Object.keys(data.events || {}).map(function(k) { return Object.assign({ id: k }, data.events[k]); }).sort(function(a, b) { return a.order - b.order; }); }
+  // Winners are published even when the organiser has not opened the bracket itself.
+  function eventList() {
+    var honors = data.honors || {}, all = Object.keys(honors).reduce(function(list, k) { list[k] = { order: honors[k].order, name: honors[k].event }; return list; }, {});
+    Object.assign(all, data.events);
+    return Object.keys(all).map(function(k) { return Object.assign({ id: k }, all[k]); }).sort(function(a, b) { return a.order - b.order; });
+  }
   function inOrder(a, b) { return (a.time || '9').localeCompare(b.time || '9') || a.number - b.number; }
 
   function timeText(m) {
@@ -59,19 +64,20 @@
 
   function draw() {
     if (!data) { el('view').innerHTML = ''; return; }
-    var list = eventList(), query = el('find').value.trim(), active = document.activeElement, focus = active && active.dataset ? active.dataset.event : '';
+    var list = eventList(), query = el('find').value.trim(), active = document.activeElement, focus = active && active.dataset ? active.dataset.event || active.dataset.honor : '';
     var left = (document.querySelector('.rounds') || {}).scrollLeft || 0;
     var ev = list.find(function(e) { return e.id === eventId; }) || list[0];
     eventId = ev ? ev.id : '';
     el('name').textContent = data.name;
+    el('search').hidden = !Object.keys(data.matches || {}).length;
     document.title = data.name + ' | AMZ Pickleball';
     el('info').textContent = [data.date, data.venue].filter(Boolean).join(', ');
     el('view').innerHTML = query ? foundHTML(query) : !ev ? '<p class="note">Ban tổ chức chưa chốt sơ đồ. Hãy quay lại sau.</p>' :
       (list.length > 1 ? '<div class="events" role="group" aria-label="Nội dung thi đấu">' + list.map(function(e) {
         return '<button type="button" data-event="' + esc(e.id) + '" aria-pressed="' + (e.id === eventId) + '">' + esc(e.name) + '</button>';
-      }).join('') + '</div>' : '<h2>' + esc(ev.name) + '</h2>') + eventHTML(ev);
+      }).join('') + '</div>' : '<h2>' + esc(ev.name) + '</h2>') + PublicHonor.html((data.honors || {})[ev.id], ev.id) + eventHTML(ev);
     if (left && document.querySelector('.rounds')) document.querySelector('.rounds').scrollLeft = left;
-    var again = focus && Array.from(document.querySelectorAll('[data-event]')).find(function(b) { return b.dataset.event === focus; });
+    var again = focus && Array.from(document.querySelectorAll('[data-event], [data-honor]')).find(function(b) { return (b.dataset.event || b.dataset.honor) === focus; });
     if (again) again.focus({ preventScroll: true });
   }
 
@@ -84,13 +90,15 @@
     var ctrl = new AbortController(), timer = setTimeout(function() { ctrl.abort(); }, 12000);
     try {
       var res = await fetch(API + id, { signal: ctrl.signal, cache: 'no-store' });
-      if (res.ok) {
-        data = refFromFirestore({ mapValue: { fields: (await res.json()).fields || {} } });
+      var found = res.ok ? refFromFirestore({ mapValue: { fields: (await res.json()).fields || {} } }) : null;
+      if (found && !found.off) {
+        data = found;
+        PublicHonor.use(data);
         loadedAt = Date.now();
         el('when').textContent = 'Cập nhật lúc ' + new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + '. Trang tự cập nhật mỗi phút.';
         say('');
         draw();
-      } else if (res.status === 404 || res.status === 403) {
+      } else if (found || res.status === 404 || res.status === 403) {
         data = null;
         draw();
         say('Sơ đồ này chưa công khai hoặc đã ngừng công khai.');
