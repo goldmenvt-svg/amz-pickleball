@@ -750,6 +750,29 @@ var _fsdb = firebase.firestore();
   .ref-signature { display: block; width: 100%; max-width: 320px; margin-top: 6px; border: 1px solid var(--border); background: #fff; }
   .mrow-note { font-size: 14px; color: #8a4307; overflow-wrap: anywhere; }
   .mrow-note p, .mrow-note .btn { margin-top: 8px; }
+  .podium + .btn { margin-top: 14px; }
+  .honor-modal.modal { width: min(1120px, 100%); max-width: none; background: #000c2c; color: #fff; }
+  .honor-modal .modal-header h3, .honor-modal .modal-close { color: #fff; }
+  .honor-body { display: grid; gap: 20px; }
+  .honor-stage { display: grid; place-items: center; align-content: center; min-height: 240px; }
+  .honor-stage img { max-width: 100%; max-height: 72vh; border-radius: 12px; }
+  .honor-stage img[src] { animation: honor-in 0.7s cubic-bezier(.2,.8,.2,1); }
+  .honor-stage img:not([src]) { display: none; }
+  @keyframes honor-in { from { opacity: 0; transform: scale(0.94); } }
+  .honor-side { display: grid; gap: 14px; align-content: center; }
+  #honor-qr { text-align: center; }
+  #honor-qr svg { width: min(100%, 230px); margin: 0 auto 8px; }
+  #honor-picks { display: grid; gap: 8px; }
+  .honor-pick { display: grid; min-height: 48px; padding: 8px 14px; border: 2px solid rgba(255,255,255,0.28); border-radius: 14px; background: transparent; color: #fff; font: inherit; text-align: left; align-content: center; cursor: pointer; }
+  .honor-pick span { font-size: 14px; overflow-wrap: anywhere; }
+  .honor-pick[aria-pressed="true"] { border-color: #ffd95e; background: rgba(255,217,94,0.16); }
+  .honor-modal :focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .honor-tools { display: flex; flex-wrap: wrap; gap: 10px; }
+  .honor-tools .btn-outline { background: transparent; color: #fff; border-color: rgba(255,255,255,0.5); }
+  @media (min-width: 900px) { .honor-body { grid-template-columns: minmax(0, 1fr) 320px; } }
+  .honor-modal:fullscreen { width: 100%; max-height: none; border-radius: 0; overflow: auto; }
+  .honor-modal:fullscreen .honor-stage img { max-height: 86vh; }
+  @media (prefers-reduced-motion: reduce) { .honor-stage img[src] { animation: none; } }
   .podium { display: grid; gap: 8px; margin-top: 12px; list-style: none; }
   .podium li { display: flex; align-items: baseline; gap: 12px; padding: 12px 14px; background: var(--surface2); border-radius: var(--r); }
   .podium .podium-1 { background: var(--accent); }
@@ -1672,6 +1695,20 @@ var _fsdb = firebase.firestore();
   </div>
 </div>
 
+<div class="modal-overlay" id="modal-honor">
+  <div class="modal honor-modal">
+    <div class="modal-header"><h3 id="honor-title">Vinh danh</h3><button class="modal-close" onclick="closeModal('modal-honor')">&times;</button></div>
+    <div class="modal-body honor-body">
+      <div class="honor-stage"><img id="honor-picture" alt=""><p id="honor-note" role="status"></p></div>
+      <div class="honor-side">
+        <div id="honor-qr"></div>
+        <div id="honor-picks" role="group" aria-label="Chọn ảnh"></div>
+        <div class="honor-tools"><button type="button" class="btn btn-primary" data-action="honor-save">Tải ảnh này</button><button type="button" class="btn btn-outline" data-action="honor-full">Toàn màn hình</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-score">
   <div class="modal">
     <div class="modal-header"><h3>Nhập điểm</h3><button class="modal-close" onclick="closeModal('modal-score')">&times;</button></div>
@@ -1819,6 +1856,8 @@ var _fsdb = firebase.firestore();
 <script src="/js/admin-courts.js" onerror="alert('Không tải được phần điều phối sân. Hãy tải lại trang.')"></script>
 <script src="/js/admin-show.js" onerror="alert('Không tải được phần trình chiếu bốc thăm. Hãy tải lại trang.')"></script>
 <script src="/js/admin-public.js" onerror="alert('Không tải được phần sơ đồ công khai. Hãy tải lại trang.')"></script>
+<script src="/js/honor-card.js" onerror="alert('Không tải được phần làm ảnh vinh danh. Hãy tải lại trang.')"></script>
+<script src="/js/admin-honor.js" onerror="alert('Không tải được phần vinh danh. Hãy tải lại trang.')"></script>
 <script src="/js/admin-incident.js" onerror="alert('Không tải được phần rút lui và sự cố. Hãy tải lại trang.')"></script>
 <script src="/js/admin-referee.js" onerror="alert('Không tải được phần trọng tài. Hãy tải lại trang.')"></script>
 <script>

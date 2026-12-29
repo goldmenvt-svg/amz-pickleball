@@ -1660,8 +1660,38 @@ function eventPodium(settings, matches, groups, out) {
   })[0];
   if (thirdPlace) {
     podium.push({ rank: 3, teamId: thirdPlace.winner_id });
+  } else if (!list.some(function(match) { return match.round_type === 'third_place'; })) {
+    list.forEach(function(match) {
+      if (match.round_type !== 'semifinal' || matchState(match) !== 'done' || !match.winner_id) return;
+      var loser = match.winner_id === match.team_a_id ? match.team_b_id : match.team_a_id;
+      if (loser) podium.push({ rank: 3, teamId: loser });
+    });
   }
   return podium;
+}
+
+// Who goes on the winners' poster and one true line about each team, or null while the event is still running.
+function eventHonors(settings, matches, groups, out) {
+  var podium = eventPodium(settings, matches, groups, out);
+  if (!podium.length) return null;
+  function won(round) {
+    var m = matches.filter(function(x) { return x.round_type === round; })[0];
+    if (!m || m.incident || m.score_a == null || m.score_b == null || m.score_a === m.score_b) return '';
+    return ' ' + Math.max(m.score_a, m.score_b) + '–' + Math.min(m.score_a, m.score_b);
+  }
+  function fact(place) {
+    var played = matches.filter(function(m) { return m.winner_id && matchState(m) === 'done' && (m.team_a_id === place.teamId || m.team_b_id === place.teamId); });
+    var wins = played.filter(function(m) { return m.winner_id === place.teamId; }).length, n = played.length;
+    var record = n < 2 || !wins ? '' : wins === n ? 'toàn thắng ' + n + ' trận' : 'thắng ' + wins + ' trên ' + n + ' trận';
+    if (settings.format === 'round_robin') return record ? record.charAt(0).toUpperCase() + record.slice(1) : 'Lên bục sau ' + n + ' trận';
+    var third = matches.some(function(m) { return m.round_type === 'third_place'; }), score = won(place.rank === 1 ? 'final' : 'third_place');
+    var lead = place.rank === 1 ? (score ? 'Thắng chung kết' + score : 'Vô địch') : place.rank === 2 ? 'Vào chung kết' : third ? 'Thắng trận tranh hạng ba' + score : 'Vào bán kết';
+    return lead + (record ? ', ' + record : '');
+  }
+  return {
+    joint: podium.filter(function(p) { return p.rank === 3; }).length > 1,
+    teams: podium.map(function(p) { return { rank: p.rank, teamId: p.teamId, fact: fact(p) }; })
+  };
 }
 
 // ---- Pairs written in one name: "An - Bình" ----
